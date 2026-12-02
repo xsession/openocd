@@ -807,7 +807,7 @@ md.append('\n## Generated device configs\n\n')
 md.append(f'Generated {len(index)} device configuration files.\n\n')
 for part,fn,fams,ncpu in sorted(dev_summaries)[:500]:
     md.append(f'- `{part}`: `{fams}`, {ncpu} CPU target(s), `target/ti/tms320/generated/{fn}`\n')
-(repo/'docs/targets/ti-tms320-family-support.md').write_text(''.join(md))
+(repo/'docs/targets/ti_tms320_family_support.md').write_text(''.join(md))
 
 # generation script copied into repo
 script_dir=repo/'contrib/ti-tms320'

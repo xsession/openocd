@@ -109,7 +109,7 @@ Do not start two OpenOCD processes for one XDS100v3 probe.
 The bundled Cortex-Debug patch is documented here:
 
 ```text
-docs/openocd-course/external-patches/cortex-debug/0001-add-non-cortex-target-core-support.diff
+docs/openocd_course/external_patches/cortex_debug/0001_add_non_cortex_target_core_support.diff
 ```
 
 It adds a `targetCore` option for non-Cortex targets such as `c2000`. That patch
