@@ -7,15 +7,14 @@ FROM alpine:${ALPINE_VERSION} AS build
 ARG TARGETARCH
 ARG JOBS=0
 ARG OPENOCD_PREFIX=/opt/openocd
-ARG CONFIGURE_FLAGS="--enable-ftdi --enable-stlink --enable-cmsis-dap --enable-jlink --enable-jimtcl-maintainer --enable-internal-jimtcl"
 ARG JIMTCL_COMMIT=f160866171457474f7c4d6ccda70f9b77524407e
 ARG LIBJAYLINK_COMMIT=0d23921a05d5d427332a142d154c213d0c306eb1
 
 RUN --mount=type=cache,target=/var/cache/apk,sharing=locked \
     apk add --no-cache \
-      autoconf automake bash ca-certificates coreutils file gcc g++ git \
-      hidapi-dev libcap-dev libftdi1-dev libgpiod-dev libjaylink-dev \
-      libtool libusb-dev linux-headers make musl-dev pkgconf tar texinfo xz zlib-dev
+      bash ca-certificates cmake coreutils file gcc g++ git \
+      hidapi-dev libcap-dev libftdi1-dev libgpiod-dev \
+      libusb-dev linux-headers make musl-dev pkgconf python3 tar xz zlib-dev
 
 RUN printf '%s\n' \
       '#!/bin/sh' \
@@ -38,10 +37,11 @@ RUN chmod +x /usr/local/bin/prepare-openocd-source
 RUN set -eux; \
     src="$(prepare-openocd-source /src/openocd)"; \
     cd "${src}"; \
-    sh ./bootstrap; \
-    ./configure --prefix="${OPENOCD_PREFIX}" ${CONFIGURE_FLAGS} --disable-werror; \
-    make -j"$(docker-jobs)"; \
-    make install; \
+    cmake -S . -B build \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_INSTALL_PREFIX="${OPENOCD_PREFIX}"; \
+    cmake --build build --parallel "$(docker-jobs)"; \
+    cmake --install build; \
     "${OPENOCD_PREFIX}/bin/openocd" --version; \
     arch="${TARGETARCH:-$(uname -m)}"; \
     case "${arch}" in \

@@ -22,7 +22,6 @@ services:
       target: package
       args:
         <<: *build_args
-        CONFIGURE_FLAGS: ${LINUX_CONFIGURE_FLAGS:---enable-ftdi --enable-stlink --enable-cmsis-dap --enable-jlink --enable-jimtcl-maintainer --enable-internal-jimtcl}
     volumes:
       - ../artifacts/linux/amd64:/dist
 
@@ -36,7 +35,6 @@ services:
       target: package
       args:
         <<: *build_args
-        CONFIGURE_FLAGS: ${LINUX_CONFIGURE_FLAGS:---enable-ftdi --enable-stlink --enable-cmsis-dap --enable-jlink --enable-jimtcl-maintainer --enable-internal-jimtcl}
     volumes:
       - ../artifacts/linux/arm64:/dist
 
@@ -49,7 +47,6 @@ services:
       target: package
       args:
         <<: *build_args
-        CONFIGURE_FLAGS: ${WINDOWS_CONFIGURE_FLAGS:---enable-ftdi --enable-stlink --enable-cmsis-dap --enable-jlink --enable-internal-libjaylink --enable-jimtcl-maintainer --enable-internal-jimtcl}
     volumes:
       - ../artifacts/windows:/dist
 

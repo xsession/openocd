@@ -10,14 +10,6 @@ variable "JOBS" {
   default = "0"
 }
 
-variable "LINUX_CONFIGURE_FLAGS" {
-  default = "--enable-ftdi --enable-stlink --enable-cmsis-dap --enable-jlink --enable-jimtcl-maintainer --enable-internal-jimtcl"
-}
-
-variable "WINDOWS_CONFIGURE_FLAGS" {
-  default = "--enable-ftdi --enable-stlink --enable-cmsis-dap --enable-jlink --enable-internal-libjaylink --enable-jimtcl-maintainer --enable-internal-jimtcl"
-}
-
 target "linux-amd64" {
   context = "."
   dockerfile = "docker/Dockerfile.linux-package"
@@ -25,7 +17,6 @@ target "linux-amd64" {
   platforms = ["linux/amd64"]
   args = {
     JOBS = "${JOBS}"
-    CONFIGURE_FLAGS = "${LINUX_CONFIGURE_FLAGS}"
   }
   output = ["type=local,dest=artifacts/linux/amd64"]
 }
@@ -43,7 +34,6 @@ target "windows-x86_64" {
   platforms = ["linux/amd64"]
   args = {
     JOBS = "${JOBS}"
-    CONFIGURE_FLAGS = "${WINDOWS_CONFIGURE_FLAGS}"
   }
   output = ["type=local,dest=artifacts/windows"]
 }

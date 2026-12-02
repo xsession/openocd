@@ -5,13 +5,13 @@ root=${1:-/src/openocd}
 jimtcl_commit=${JIMTCL_COMMIT:-f160866171457474f7c4d6ccda70f9b77524407e}
 libjaylink_commit=${LIBJAYLINK_COMMIT:-0d23921a05d5d427332a142d154c213d0c306eb1}
 
-if [ -f "$root/bootstrap" ]; then
+if [ -f "$root/CMakeLists.txt" ]; then
     src=$root
-elif [ -f "$root/openocd/bootstrap" ]; then
+elif [ -f "$root/openocd/CMakeLists.txt" ]; then
     src=$root/openocd
 else
-    echo "ERROR: OpenOCD bootstrap was not found under $root" >&2
-    find "$root" -maxdepth 4 -type f -name bootstrap -print >&2 || true
+    echo "ERROR: OpenOCD CMakeLists.txt was not found under $root" >&2
+    find "$root" -maxdepth 4 -maxdepth 4 -type f -name CMakeLists.txt -print >&2 || true
     exit 127
 fi
 
@@ -26,22 +26,18 @@ fetch_commit() {
     git -C "$destination" checkout -q --detach FETCH_HEAD
 }
 
-if [ ! -f "$src/externals/jimtcl/autogen.sh" ]; then
+if [ ! -f "$src/externals/jimtcl/jim.c" ]; then
     echo "Fetching OpenOCD-pinned Jim Tcl commit $jimtcl_commit" >&2
     fetch_commit https://github.com/msteveb/jimtcl.git "$jimtcl_commit" "$src/externals/jimtcl"
 fi
 
-if [ ! -f "$src/externals/libjaylink/autogen.sh" ]; then
+if [ ! -f "$src/externals/libjaylink/libjaylink/libjaylink.c" ]; then
     echo "Fetching OpenOCD-pinned libjaylink commit $libjaylink_commit" >&2
     fetch_commit https://gitlab.zapb.de/libjaylink/libjaylink.git "$libjaylink_commit" "$src/externals/libjaylink" || \
     fetch_commit https://github.com/damienhackett-eaton/libjaylink.git "$libjaylink_commit" "$src/externals/libjaylink"
 fi
 
-find "$src" -type f \( \
-    -name bootstrap -o -name autogen.sh -o -name configure.ac -o \
-    -name 'Makefile.am' -o -name '*.m4' -o -name '*.ac' -o \
-    -name '*.am' -o -name '*.sh' \
-\) -exec sed -i 's/\r$//' {} +
-find "$src" -type f \( -name bootstrap -o -name autogen.sh -o -name '*.sh' \) -exec chmod +x {} +
+find "$src" -type f -name '*.sh' -exec sed -i 's/\r$//' {} +
+find "$src" -type f -name '*.sh' -exec chmod +x {} +
 
 printf '%s\n' "$src"

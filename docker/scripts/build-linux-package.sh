@@ -2,7 +2,6 @@
 set -eu
 ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 JOBS=${JOBS:-0}
-CONFIGURE_FLAGS=${CONFIGURE_FLAGS:---enable-ftdi --enable-stlink --enable-cmsis-dap --enable-jlink --enable-jimtcl-maintainer --enable-internal-jimtcl}
 cd "${ROOT_DIR}"
 build_one() {
   platform=$1
@@ -13,7 +12,6 @@ build_one() {
     --platform "${platform}" \
     -f docker/Dockerfile.linux-package \
     --build-arg "JOBS=${JOBS}" \
-    --build-arg "CONFIGURE_FLAGS=${CONFIGURE_FLAGS}" \
     --target export \
     --output "type=local,dest=${out}" \
     .

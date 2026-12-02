@@ -4,7 +4,6 @@ services:
       context: ..
       dockerfile: docker/Dockerfile
       args:
-        CONFIGURE_FLAGS: ${CONFIGURE_FLAGS:---enable-ftdi --enable-stlink --enable-cmsis-dap --enable-jlink --enable-jimtcl-maintainer --enable-internal-jimtcl}
     container_name: openocd
     restart: unless-stopped
     privileged: true

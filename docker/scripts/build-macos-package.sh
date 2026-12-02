@@ -5,16 +5,16 @@ ROOT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 OUT_DIR=${OUT_DIR:-"${ROOT_DIR}/artifacts/macos"}
 PREFIX=${PREFIX:-"${ROOT_DIR}/.build/macos/install"}
 JOBS=${JOBS:-$(sysctl -n hw.logicalcpu 2>/dev/null || echo 4)}
-CONFIGURE_FLAGS=${CONFIGURE_FLAGS:-"--enable-ftdi --enable-stlink --enable-cmsis-dap --enable-jlink --enable-jimtcl-maintainer --enable-internal-jimtcl"}
 
 mkdir -p "${OUT_DIR}" "${PREFIX}"
 cd "${ROOT_DIR}"
 
 docker/scripts/prepare-openocd-source.sh "${ROOT_DIR}" >/dev/null
-sh ./bootstrap
-./configure --prefix="${PREFIX}" ${CONFIGURE_FLAGS} --disable-werror
-make -j"${JOBS}"
-make install
+cmake -S . -B .build/macos/build \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX="${PREFIX}"
+cmake --build .build/macos/build --parallel "${JOBS}"
+cmake --install .build/macos/build
 
 arch=$(uname -m)
 case "${arch}" in

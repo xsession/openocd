@@ -7,7 +7,6 @@ ARG DEBIAN_VERSION=bookworm
 FROM debian:${DEBIAN_VERSION} AS build
 
 ARG DEBIAN_FRONTEND=noninteractive
-ARG CONFIGURE_FLAGS="--enable-ftdi --enable-stlink --enable-cmsis-dap --enable-jlink --enable-jimtcl-maintainer --enable-internal-jimtcl"
 
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
@@ -21,10 +20,10 @@ WORKDIR /src/openocd
 COPY . .
 
 RUN set -eux; \
-    ./bootstrap; \
-    ./configure --prefix=/opt/openocd ${CONFIGURE_FLAGS}; \
-    make -j"$(nproc)"; \
-    make install; \
+    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_INSTALL_PREFIX=/opt/openocd; \
+    cmake --build build --parallel "$(nproc)"; \
+    cmake --install build; \
     /opt/openocd/bin/openocd --version
 
 FROM debian:${DEBIAN_VERSION}-slim AS runtime

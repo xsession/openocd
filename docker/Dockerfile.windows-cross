@@ -46,7 +46,6 @@ FROM alpine:${ALPINE_VERSION} AS build
 ARG TARGET=x86_64-w64-mingw32
 ARG JOBS=0
 ARG OPENOCD_PREFIX=/opt/openocd-win64
-ARG CONFIGURE_FLAGS="--enable-ftdi --enable-stlink --enable-cmsis-dap --enable-jlink --enable-internal-libjaylink --enable-jimtcl-maintainer --enable-internal-jimtcl --enable-zlib"
 ARG LIBUSB_VERSION=1.0.27
 ARG HIDAPI_VERSION=0.14.0
 ARG LIBCONFUSE_VERSION=3.3
@@ -172,20 +171,13 @@ RUN chmod +x /usr/local/bin/prepare-openocd-source /usr/local/bin/patch-jimtcl-m
 RUN set -eux; \
     src="$(prepare-openocd-source /src/openocd)"; \
     cd "${src}"; \
-    patch-jimtcl-mingw-aio externals/jimtcl; \
-    sh ./bootstrap; \
-    ./configure \
-      --host="${TARGET}" \
-      --build="$(gcc -dumpmachine)" \
-      --prefix="${PREFIX}" \
-      PKG_CONFIG_LIBDIR="${PKG_CONFIG_LIBDIR}" \
-      CFLAGS="-O2 -I${PREFIX}/include -I${PREFIX}/include/libusb-1.0" \
-      LDFLAGS="-L${PREFIX}/lib -static -static-libgcc" \
-      LIBS="-lws2_32 -lsetupapi -lole32 -luuid" \
-      ${CONFIGURE_FLAGS} \
-      --disable-werror; \
-    make -j"$(docker-jobs)"; \
-    make install; \
+    cmake -S . -B build \
+      -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64-toolchain.cmake \
+      -DMINGW_PREFIX="${PREFIX}" \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_INSTALL_PREFIX="${PREFIX}"; \
+    cmake --build build --parallel "$(docker-jobs)"; \
+    cmake --install build; \
     "${STRIP}" "${PREFIX}/bin/openocd.exe" || true; \
     "${STRIP}" "${PREFIX}/bin/ftdi_eeprom.exe" || true; \
     pkg=openocd-windows-x86_64; \
