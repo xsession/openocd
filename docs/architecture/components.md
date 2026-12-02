@@ -16,7 +16,7 @@ C4Component
     Component(link, "Adapter and transport", "src/jtag/, src/transport/", "Selects JTAG/SWD/SWIM/DAP paths and drives adapter implementations")
     Component(target, "Target model", "src/target/", "Creates target types and performs examine, reset, halt, resume, memory, and register operations")
     Component(program, "Programming engines", "src/flash/, src/programmer/, src/avr/, src/pld/", "Maps image/programming commands to flash, AVR, Microchip, FPGA, and CPLD operations")
-    Component(runtime_data, "Runtime configuration", "tcl/, svd/, support/, udev/", "Selects concrete board, probe, target, programmer, and debugger data")
+    Component(runtime_data, "Runtime configuration", "tcl/, svd/, support/, contrib/", "Selects concrete board, probe, target, programmer, and debugger data")
   }
 
   Rel(entry, commands, "creates and registers")

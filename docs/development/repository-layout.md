@@ -10,18 +10,18 @@ build-critical upstream paths are intentionally kept stable.
 |-- .github/              CI workflows and contribution templates
 |-- artifacts/            Generated packages; ignored except for .gitkeep
 |-- contrib/              Upstream utilities and integration assets
-|-- doc/                  Automake placeholder; the Texinfo manual lives in docs/doc/
 |-- docker/               Dockerfiles, Compose/Bake files, scripts, and runtime data
-|-- docs/                 MkDocs documentation, C4 model, and design records
+|-- docs/                 MkDocs documentation, C4 model, design records, release notes
 |-- examples/             Ready-made OpenOCD usage and programming examples
 |-- externals/            Git submodules: jimtcl, libjaylink, cortex-debug, open_microchip_tools
 |-- gens/                 Ignored staging area for generated/source-drop imports
+|-- LICENSES/             License texts for REUSE compliance
 |-- src/                  OpenOCD implementation
+|-- support/              Curated hardware metadata, catalogs, and validators
 |-- svd/                  Curated committed SVD files
 |-- tcl/                  OpenOCD runtime scripts
 |-- testing/              Test infrastructure
 |-- tools/                Maintenance tools plus curated TI/Microchip feature tooling
-|-- udev/                 Linux USB permission rules
 `-- docs/deployment/docker-packaging.md   (Docker packaging guide)
 ```
 

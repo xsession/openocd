@@ -16,7 +16,7 @@ C4Container
     Container(services, "Protocol services", "C", "src/server/; GDB, Telnet, Tcl, RTT, IPDBG, and the event loop")
     Container(session, "Debug-session core", "C", "src/jtag/, src/transport/, src/target/; selects link, examines targets, and executes debug operations")
     Container(programming, "Programming and device extensions", "C", "src/flash/, src/programmer/, src/avr/, src/pld/, src/svf/, src/xsvf/, src/rtos/, src/rtt/")
-    Container(data, "Installed runtime data", "Tcl/config/data", "tcl/, svd/, support/, udev/, and examples/; composes concrete probe/target/board sessions")
+    Container(data, "Installed runtime data", "Tcl/config/data", "tcl/, svd/, support/, contrib/, and examples/; composes concrete probe/target/board sessions")
   }
   System_Ext(probe, "Debug adapter", "USB, TCP, GPIO, or vendor probe")
   System_Ext(board, "Target board", "MCU, FPGA/CPLD, and flash")

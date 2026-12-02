@@ -204,7 +204,7 @@ Adapter driver work usually touches:
 | `src/jtag/drivers/Makefile.am` | Builds the new file. |
 | `configure.ac` | Adds `--enable-<probe>` and dependency checks. |
 | `tcl/interface/<vendor>/<probe>.cfg` | User-facing config. |
-| `udev/*.rules` or Windows packaging docs | Host driver permissions. |
+| `contrib/99-openocd-*.rules` or Windows packaging docs | Host driver permissions. |
 
 Keep the first version simple: open the probe, set speed, select transport,
 scan the chain, and close cleanly.
@@ -512,7 +512,7 @@ Phase 3 result:
 | Build/config validation | `adapter ti list` reports XDS100v2, XDS100v3, and XDS110 as built. |
 | Hardware-open result | Adapter-open commands were run; no accessible probe/driver binding was available in this session. |
 | Documentation | Added `docs/usage/xds110.md`; XDS100 docs already existed. |
-| udev | Added XDS110 IDs to `udev/99-openocd-probes.rules`. |
+| udev | Added XDS110 IDs to `contrib/99-openocd-probes.rules`. |
 | Next phase focus | Hardware target attach and F28M35x/C2000 discovery through the selected probe. |
 
 ### Phase 4: MCU Target Attach

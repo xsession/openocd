@@ -38,7 +38,7 @@ appropriate source of truth.
 | `support/` | Curated metadata, catalogs, vendors, board/programmer records, and validation helpers. |
 | `svd/` | Committed debugger register descriptions; generator sources live under `tools/`. |
 | `examples/` | User-facing configurations and IDE integrations; keep examples runnable and clearly scoped. |
-| `udev/` and `contrib/` | Host permissions and upstream-style auxiliary integration assets. |
+| `contrib/` | Host permissions (udev rules) and upstream-style auxiliary integration assets. |
 
 ## Build and delivery map
 

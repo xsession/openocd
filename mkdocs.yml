@@ -65,6 +65,8 @@ nav:
       - Overview: getting-started/overview.md
       - Prerequisites: getting-started/prerequisites.md
       - Quick start: getting-started/quickstart.md
+      - Windows notes: getting-started/windows.md
+      - macOS notes: getting-started/macos.md
   - Deployment:
       - Overview: deployment/index.md
       - Linux: deployment/linux.md

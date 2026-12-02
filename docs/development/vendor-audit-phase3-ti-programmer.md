@@ -81,14 +81,14 @@ Existing documentation already covers XDS100:
 
 - `docs/usage/xds100.md`
 - `tools/ti/windows/README.md`
-- `udev/99-openocd-xds100.rules`
+- `contrib/99-openocd-xds100.rules`
 
 Phase 3 added:
 
 | File | Change |
 | --- | --- |
 | `docs/usage/xds110.md` | Added beginner usage, serial selection, speed, probe commands, Linux permissions, and Windows driver notes for XDS110. |
-| `udev/99-openocd-probes.rules` | Added XDS110 USB IDs `0451:bef3`, `0451:bef4`, and `1cbe:02a5`. |
+| `contrib/99-openocd-probes.rules` | Added XDS110 USB IDs `0451:bef3`, `0451:bef4`, and `1cbe:02a5`. |
 
 ## Phase 3 Conclusion
 

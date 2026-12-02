@@ -13,7 +13,7 @@ this fork.
 | XDS100v3 config | `interface/ti/xds100v3.cfg` |
 | Auto config | `interface/ti/xds100.cfg` |
 | Windows package helpers | `openocd-xds100v2.cmd`, `openocd-xds100v3.cmd` |
-| Linux permissions | `udev/99-openocd-xds100.rules` |
+| Linux permissions | `contrib/99-openocd-xds100.rules` |
 
 XDS100v2 and XDS100v3 are FTDI/MPSSE probes.  OpenOCD claims FTDI interface
 `MI_00` for JTAG and leaves `MI_01` available for UART/auxiliary use.

@@ -9,7 +9,6 @@ Maintained source belongs in the categorized project tree below.
 |---|---|
 | `src/` | OpenOCD C implementation, target drivers, flash drivers, adapter drivers, server code, and helper libraries. |
 | `tcl/` | Runtime OpenOCD scripts installed as package data: interfaces, targets, boards, programmers, and helpers. |
-| `udev/` | Linux USB permission rules for supported adapters and probes. |
 | `contrib/` | Upstream-style auxiliary utilities and examples. |
 | `externals/` | Git submodules: `jimtcl/` (vendored Jim Tcl), `libjaylink/` (J-Link support library), `cortex-debug/` (VS Code debug extension), and `open_microchip_tools/` (Microchip tooling). |
 
@@ -33,7 +32,8 @@ Maintained source belongs in the categorized project tree below.
 
 | Path | Purpose |
 |---|---|
-| `doc/` | Upstream Texinfo/manual source. |
+| `docs/doc/` | Upstream Texinfo manual source (not built into the site). |
+| `docs/release-notes/` | Historical upstream NEWS/release notes. |
 | `docs/` | Fork-specific Markdown documentation, feature notes, and development records. |
 | `docker/` | Dockerfiles, Compose/Bake files, packaging scripts, and Docker runtime data. |
 | `.github/` | CI and repository automation. |
