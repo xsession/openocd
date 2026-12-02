@@ -125,9 +125,9 @@ class TclClient {
 
 const tclClient = new TclClient();
 
-function stopChild(force = false): void {
-  if (!child || child.killed) return;
-  child.kill(force ? 'SIGKILL' : 'SIGTERM');
+function stopChild(force = false, target = child): void {
+  if (!target || target.killed) return;
+  target.kill(force ? 'SIGKILL' : 'SIGTERM');
 }
 
 async function scanCategory(root: string, category: string): Promise<ConfigItem[]> {
@@ -204,10 +204,26 @@ function streamProcessOutput(spawned: ChildProcessWithoutNullStreams): void {
   });
 }
 
-function launchProcess(executableInput: string, args: string[], cwdInput?: string): void {
-  if (child && !child.killed) throw new Error('An OpenOCD process is already running');
+function launchProcess(executableInput: string, args: string[], cwdInput?: string, restart = false): void {
+  if (child && !child.killed) {
+    if (!restart) throw new Error('An OpenOCD process is already running');
+    const previous = child;
+    broadcast({ type: 'serverEvent', event: 'process-restart', data: `stopping pid ${previous.pid ?? 'unknown'}` });
+    previous.once('exit', () => {
+      try {
+        launchProcess(executableInput, args, cwdInput, false);
+      } catch (error) {
+        broadcast({ type: 'error', message: error instanceof Error ? error.message : String(error) });
+      }
+    });
+    stopChild(false, previous);
+    setTimeout(() => stopChild(true, previous), 1200).unref();
+    return;
+  }
+
   const executable = executableInput.trim().replace(/^['"]|['"]$/g, '') || 'openocd';
   const cwd = cwdInput ? path.resolve(repositoryRoot, cwdInput) : repositoryRoot;
+  const commandLine = [executable, ...args].join(' ');
   const spawned = spawn(executable, args, {
     cwd,
     env: process.env,
@@ -220,37 +236,37 @@ function launchProcess(executableInput: string, args: string[], cwdInput?: strin
     process: {
       running: true,
       pid: spawned.pid,
-      commandLine: [executable, ...args].join(' ')
+      commandLine
     }
   };
   broadcastStatus();
   streamProcessOutput(spawned);
-  spawned.on('error', error => {
+
+  let processFinished = false;
+  const finishProcess = (exitCode: number | null, signal: NodeJS.Signals | null, startupError?: Error) => {
+    if (processFinished) return;
+    processFinished = true;
+    if (child === spawned) child = undefined;
     status = {
       ...status,
       process: {
         running: false,
-        commandLine: status.process.commandLine,
-        exitCode: null
+        pid: spawned.pid,
+        commandLine,
+        exitCode
       }
     };
-    if (child === spawned) child = undefined;
-    broadcast({ type: 'error', message: `Failed to start OpenOCD: ${error.message}` });
+    if (startupError) {
+      broadcast({ type: 'error', message: `Failed to start OpenOCD: ${startupError.message}` });
+    } else {
+      broadcast({ type: 'serverEvent', event: 'process-exit', data: signal ? `signal ${signal}` : `code ${exitCode ?? 'unknown'}` });
+    }
     broadcastStatus();
-  });
-  spawned.on('exit', (code, signal) => {
-    status = {
-      ...status,
-      process: {
-        running: false,
-        commandLine: status.process.commandLine,
-        exitCode: code
-      }
-    };
-    if (child === spawned) child = undefined;
-    broadcast({ type: 'serverEvent', event: 'process-exit', data: signal ? `signal ${signal}` : `code ${code ?? 'unknown'}` });
-    broadcastStatus();
-  });
+  };
+
+  spawned.on('error', error => finishProcess(null, null, error));
+  spawned.on('exit', (code, signal) => finishProcess(code, signal));
+  spawned.on('close', (code, signal) => finishProcess(code, signal));
 }
 
 async function handleCommand(ws: WebSocket, id: string, command: string): Promise<void> {
@@ -301,12 +317,14 @@ async function handleMessage(ws: WebSocket, raw: string): Promise<void> {
         await handleCommand(ws, message.id, message.command);
         break;
       case 'launch':
-        launchProcess(message.executable, message.args, message.cwd);
+        launchProcess(message.executable, message.args, message.cwd, Boolean(message.restart));
         break;
-      case 'stopProcess':
-        stopChild(false);
-        setTimeout(() => stopChild(true), 1800).unref();
+      case 'stopProcess': {
+        const current = child;
+        stopChild(false, current);
+        setTimeout(() => stopChild(true, current), 1800).unref();
         break;
+      }
       case 'scanConfigs': {
         try {
           const catalog = await scanConfigs(message.root);

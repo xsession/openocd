@@ -53,7 +53,7 @@ export function SessionSetup() {
 
   const args = buildOpenOcdArgs(session, catalog?.root);
   const commandPreview = quoteCommand([session.executable || 'openocd', ...args]);
-  const canLaunch = wsConnected && !status.process.running && args.length > 0;
+  const canLaunch = wsConnected && args.length > 0;
 
   function applyDetectedConfig(adapterName: string, configPath: string) {
     const next: SessionConfig = { ...session, mode: 'interface-target', interfaceCfg: configPath };
@@ -173,7 +173,7 @@ export function SessionSetup() {
         <Card title="Launch and connection" subtitle="Review the exact command before starting OpenOCD">
           <OutputPanel output={commandPreview} />
           <div className="button-row">
-            <button className="primary" onClick={() => launchProcess(args)} disabled={!canLaunch}>Launch OpenOCD</button>
+            <button className="primary" onClick={() => launchProcess(args)} disabled={!canLaunch}>{status.process.running ? 'Restart OpenOCD' : 'Launch OpenOCD'}</button>
             <button className="danger" onClick={stopProcess} disabled={!status.process.running}>Stop</button>
             {status.connected ? (
               <button className="secondary" onClick={() => void disconnectTcl()}>Disconnect Tcl</button>
@@ -181,7 +181,8 @@ export function SessionSetup() {
               <button onClick={() => void connectTcl()} disabled={!wsConnected}>Connect {settings.host}:{settings.port}</button>
             )}
           </div>
-          {!canLaunch && !status.process.running && <p className="muted">Select at least one configuration file or add an extra argument.</p>}
+          {!canLaunch && <p className="muted">Select at least one configuration file or add an extra argument.</p>}
+          {status.process.running && <p className="muted">OpenOCD is running. The launch button will restart it with the current configuration; use Stop to terminate it without restarting.</p>}
           <small className="muted">Exact process and Tcl traffic is recorded in Logs as PROCESS TX and TCL TX entries.</small>
         </Card>
       </div>

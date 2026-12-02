@@ -207,14 +207,16 @@ export function OpenOcdProvider({ children }: { children: ReactNode }) {
   }, [addLog, bridge]);
 
   const launchProcess = useCallback((args: string[]) => {
+    const restart = status.process.running;
     try {
-      bridge.launch(sessionState.executable, args, sessionState.cwd);
+      bridge.launch(sessionState.executable, args, sessionState.cwd, restart);
     } catch (error) {
       addLog('error', error instanceof Error ? error.message : String(error));
       return;
     }
+    if (restart) void bridge.disconnectTcl();
     const exactProcessCommand = quoteCommand([sessionState.executable || 'openocd', ...args]);
-    addLog('action', `Launch requested in working directory ${sessionState.cwd || '.'}`);
+    addLog('action', `${restart ? 'Restart' : 'Launch'} requested in working directory ${sessionState.cwd || '.'}`);
     addLog('command', `PROCESS TX: ${exactProcessCommand}`);
     if (sessionState.autoConnect) {
       void (async () => {
@@ -230,7 +232,7 @@ export function OpenOcdProvider({ children }: { children: ReactNode }) {
         addLog('error', 'Automatic Tcl connection did not succeed; use Connect after OpenOCD is ready');
       })();
     }
-  }, [addLog, bridge, sessionState.autoConnect, sessionState.cwd, sessionState.executable, settingsState.host, settingsState.port]);
+  }, [addLog, bridge, sessionState.autoConnect, sessionState.cwd, sessionState.executable, settingsState.host, settingsState.port, status.process.running]);
 
   const stopProcess = useCallback(() => {
     addLog('action', 'BRIDGE TX: stopProcess');

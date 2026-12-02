@@ -48,7 +48,7 @@ export type ClientMessage =
   | { type: 'connect'; host: string; port: number }
   | { type: 'disconnect' }
   | { type: 'command'; id: string; command: string }
-  | { type: 'launch'; executable: string; args: string[]; cwd?: string }
+  | { type: 'launch'; executable: string; args: string[]; cwd?: string; restart?: boolean }
   | { type: 'stopProcess' }
   | { type: 'scanConfigs'; id: string; root?: string }
   | { type: 'scanAdapters'; id: string }

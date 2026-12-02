@@ -198,9 +198,9 @@ export class OpenOcdBridge {
     return response.content;
   }
 
-  launch(executable: string, args: string[], cwd?: string): void {
+  launch(executable: string, args: string[], cwd?: string, restart = false): void {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) throw new Error('Bridge is not connected');
-    this.ws.send(JSON.stringify({ type: 'launch', executable, args, cwd } satisfies ClientMessage));
+    this.ws.send(JSON.stringify({ type: 'launch', executable, args, cwd, restart } satisfies ClientMessage));
   }
 
   stopProcess(): void {

@@ -7,7 +7,7 @@ OpenOCD Studio is a professional TypeScript/React control surface for OpenOCD. I
 - Session setup with board, interface+target, or custom script composition, including an explicit `-s` script search path for repository-local builds
 - Automatic discovery of `tcl/interface`, `tcl/target`, and `tcl/board` configuration files
 - USB programmer/debug-probe detection with suggested interface configurations and one-click session selection
-- OpenOCD process launch/stop, command-line preview, stdout/stderr streaming, and version detection
+- OpenOCD process launch/restart/stop, command-line preview, stdout/stderr streaming, and version detection
 - Direct Tcl console with command history and a grouped command template library
 - Target inventory, selection, polling, reset/examine helpers, and target event installation
 - Run control, reset control, adapter speed, GDB/server endpoint helpers, breakpoints, and watchpoints
