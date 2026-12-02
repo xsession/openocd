@@ -16,7 +16,7 @@ check the mailing list archives to find the status of your feature (or bug).
   follow when writing new code for OpenOCD.
 - The @subpage patchguide provides policies that developers should
   follow when submitting patches to the project.
-- The @subpage bugs page contains the content of the BUGS file, which
+- The @subpage bugs page contains the content of the docs/project/bugs.md file, which
   provides instructions for submitting bug reports to the maintainers.
 - The @subpage releases page describes the project's release process.
 - The @subpage endianness provides hints about writing and testing

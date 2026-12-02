@@ -11,7 +11,7 @@ To add a new file, run:
 		> doc/usb_adapters/${driver}/${vid}_${pid}_${short_description}.txt
 
 eventually edit the file to add some extra comment, then submit the file to
-OpenOCD gerrit, as explained in HACKING.
+OpenOCD gerrit, as explained in docs/project/hacking.md.
 
 The dumps are organized in subfolders corresponding to OpenOCD drivers:
 - cmsis_dap;

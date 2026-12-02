@@ -65,7 +65,7 @@ cp "$STAGE_ROOT/usr/local/include/libwdi.h" "$PACKAGE_ROOT/include/"
 cp "$STAGE_ROOT/usr/local/lib/libwdi.a" "$PACKAGE_ROOT/lib/"
 cp libwdi/.libs/libwdi.dll.a "$PACKAGE_ROOT/lib/"
 cp "$STAGE_ROOT/usr/local/lib/pkgconfig/libwdi.pc" "$PACKAGE_ROOT/lib/pkgconfig/"
-cp AUTHORS COPYING COPYING-LGPL ChangeLog NEWS README.md "$PACKAGE_ROOT/"
+cp docs/project/authors.md COPYING COPYING-LGPL docs/project/changelog.md news readme.md "$PACKAGE_ROOT/"
 
 VERSION="$(sed -n 's/^AC_INIT(\[libwdi\],\[\([^]]*\)\].*/\1/p' configure.ac)"
 ARCHIVE="libwdi-${VERSION}-${ARCH}.zip"

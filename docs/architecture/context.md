@@ -32,7 +32,7 @@ C4Context
 |---|---|---|
 | Embedded developer | Runs `openocd`, selects `-f` configs, or connects a debugger. | `src/main.c`, `src/helper/options.c`, `tcl/`, `examples/` |
 | GDB or IDE | Uses the GDB Remote Serial Protocol; IDEs commonly launch OpenOCD and attach to its GDB port. | `src/server/gdb_server.c`, `docs/usage/debuggers.md` |
-| Build system | Builds the firmware and invokes OpenOCD directly or through a runner such as Zephyr `west`. | `docs/getting-started/quickstart.md`, `docs/targets/`, `examples/vscode/` |
+| Build system | Builds the firmware and invokes OpenOCD directly or through a runner such as Zephyr `west`. | `docs/getting_started/quickstart.md`, `docs/targets/`, `examples/vscode/` |
 | Debug adapter | Presents a physical or network bridge to JTAG, SWD, SWIM, DAP, or a vendor protocol. | `src/jtag/drivers/`, `src/transport/`, `tcl/interface/` |
 | Target board | Contains the CPU/debug port, memories, reset wiring, and optional FPGA/CPLD. | `src/target/`, `src/flash/`, `src/pld/`, `tcl/target/`, `tcl/board/` |
 | Vendor runtime | Optional dependency for delegated programmer/debug-server flows. | `src/avr/backends/avrdude/`, `tools/debug-servers/`, `tcl/programmer/` |

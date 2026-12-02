@@ -259,7 +259,7 @@ and developers are encouraged to review, test, discuss and vote for
 changes in Gerrit.  The feedback provides the basis for a maintainer to
 eventually submit the change to the main Git repository.
 
-The ‘HACKING’ file, also available as the Patch Guide in the Doxygen
+The ‘docs/project/hacking.md’ file, also available as the Patch Guide in the Doxygen
 Developer Manual, contains basic information about how to connect a
 repository to Gerrit, prepare and push patches.  Patch authors are
 expected to maintain their changes while they're in Gerrit, respond to

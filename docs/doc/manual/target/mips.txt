@@ -204,7 +204,7 @@ else if (address == MIPS32_PRACC_STACK)
 }
 else
 {
-	/* TODO: send JMP 0xFF200000 instruction.
+	/* docs/project/todo.md: send JMP 0xFF200000 instruction.
 		Hopefully processor jump back to start of debug vector */
 	data = 0;
 	LOG_ERROR("Error reading unexpected address 0x%8.8" PRIx32 "", address);

@@ -34,7 +34,7 @@ extra_css:
   - _static/custom.css
 extra_javascript:
   - https://unpkg.com/mermaid@10/dist/mermaid.min.js
-  - javascripts/mermaid-init.js
+  - javascripts/mermaid_init.js
 
 markdown_extensions:
   - admonition
@@ -72,105 +72,105 @@ nav:
       - Linux: deployment/linux.md
       - Windows: deployment/windows.md
       - macOS: deployment/macos.md
-      - Docker packaging: deployment/docker-packaging.md
+      - Docker packaging: deployment/docker_packaging.md
       - Artifacts: deployment/artifacts.md
       - CI: deployment/ci.md
       - Troubleshooting: deployment/troubleshooting.md
   - Targets:
-      - TI C2000 support: targets/ti-c2000-support.md
-      - TI MSPM0C1103: targets/ti-mspm0c1103.md
-      - TI TMS320 family: targets/ti-tms320-family-support.md
+      - TI C2000 support: targets/ti_c2000_support.md
+      - TI MSPM0C1103: targets/ti_mspm0c1103.md
+      - TI TMS320 family: targets/ti_tms320_family_support.md
   - Programmers:
       - AVRDUDE bridge: programmers/avrdude.md
-      - Microchip PICkit and ICD: programmers/microchip-pickit-icd.md
-      - TI XDS100: programmers/ti-xds100.md
+      - Microchip PICkit and ICD: programmers/microchip_pickit_icd.md
+      - TI XDS100: programmers/ti_xds100.md
   - Usage:
       - Configuration: usage/configuration.md
-      - First session: usage/first-session.md
+      - First session: usage/first_session.md
       - Debuggers: usage/debuggers.md
-      - Microchip MDB facade: usage/microchip-mdb-gdb-facade.md
-      - TI C2000 debug findings: usage/tms320f28m35x-debug-findings.md
-      - VS Code and Cortex-Debug MCUs: usage/vscode-cortex-debug-openocd-mcus.md
-      - VS Code F28M35x dual core: usage/vscode-f28m35x-dual-core.md
+      - Microchip MDB facade: usage/microchip_mdb_gdb_facade.md
+      - TI C2000 debug findings: usage/tms320f28m35x_debug_findings.md
+      - VS Code and Cortex-Debug MCUs: usage/vscode_cortex_debug_openocd_mcus.md
+      - VS Code F28M35x dual core: usage/vscode_f28m35x_dual_core.md
       - XDS100: usage/xds100.md
       - XDS110: usage/xds110.md
   - OpenOCD course:
-      - Course overview: openocd-course/README.md
-      - Instructor guide: openocd-course/instructor-guide.md
+      - Course overview: openocd-course/readme.md
+      - Instructor guide: openocd-course/instructor_guide.md
       - Syllabus: openocd-course/syllabus.md
-      - Lab index: openocd-course/lab-index.md
-      - Assessment rubric: openocd-course/assessment-rubric.md
+      - Lab index: openocd-course/lab_index.md
+      - Assessment rubric: openocd-course/assessment_rubric.md
       - Labs:
-          - 01 Environment and first run: openocd-course/labs/lab01-environment-and-first-run.md
-          - 02 Architecture map: openocd-course/labs/lab02-openocd-architecture-map.md
-          - 03 Tcl command basics: openocd-course/labs/lab03-tcl-command-basics.md
-          - 04 Interface, target, and board files: openocd-course/labs/lab04-interface-target-board-files.md
-          - 05 JTAG and SWD: openocd-course/labs/lab05-jtag-and-swd-concepts.md
-          - 06 Reset and adapter speed: openocd-course/labs/lab06-reset-and-adapter-speed.md
-          - 07 GDB server workflow: openocd-course/labs/lab07-gdb-server-workflow.md
-          - 08 Target state and memory: openocd-course/labs/lab08-target-state-and-memory.md
-          - 09 Flash driver concepts: openocd-course/labs/lab09-flash-driver-concepts.md
-          - 10 Safe flash workflow: openocd-course/labs/lab10-safe-flash-workflow.md
-          - 11 USB probe diagnostics: openocd-course/labs/lab11-usb-probe-and-driver-diagnostics.md
-          - 12 Windows package paths: openocd-course/labs/lab12-windows-package-and-script-paths.md
-          - 13 Writing interface configs: openocd-course/labs/lab13-writing-interface-configs.md
-          - 14 Writing target configs: openocd-course/labs/lab14-writing-target-configs.md
-          - 15 Writing board configs: openocd-course/labs/lab15-writing-board-configs.md
-          - 16 TI C2000 case study: openocd-course/labs/lab16-ti-c2000-xds100-case-study.md
-          - 17 XDS100 driver automation: openocd-course/labs/lab17-xds100-driver-binding-automation.md
-          - 18 AVRDUDE bridge: openocd-course/labs/lab18-avrdude-bridge-and-delegation.md
-          - 19 Vendor fork audit: openocd-course/labs/lab19-vendor-fork-audit.md
-          - 20 Support metadata: openocd-course/labs/lab20-zephyr-style-support-metadata.md
-          - 21 Build and regression: openocd-course/labs/lab21-build-and-regression-strategy.md
-          - 22 Backend triage: openocd-course/labs/lab22-backend-batch-triage.md
-          - 23 Documentation and releases: openocd-course/labs/lab23-documentation-and-release-notes.md
-          - 24 Capstone support package: openocd-course/labs/lab24-capstone-support-package.md
+          - 01 Environment and first run: openocd-course/labs/lab01_environment_and_first_run.md
+          - 02 Architecture map: openocd-course/labs/lab02_openocd_architecture_map.md
+          - 03 Tcl command basics: openocd-course/labs/lab03_tcl_command_basics.md
+          - 04 Interface, target, and board files: openocd-course/labs/lab04_interface_target_board_files.md
+          - 05 JTAG and SWD: openocd-course/labs/lab05_jtag_and_swd_concepts.md
+          - 06 Reset and adapter speed: openocd-course/labs/lab06_reset_and_adapter_speed.md
+          - 07 GDB server workflow: openocd-course/labs/lab07_gdb_server_workflow.md
+          - 08 Target state and memory: openocd-course/labs/lab08_target_state_and_memory.md
+          - 09 Flash driver concepts: openocd-course/labs/lab09_flash_driver_concepts.md
+          - 10 Safe flash workflow: openocd-course/labs/lab10_safe_flash_workflow.md
+          - 11 USB probe diagnostics: openocd-course/labs/lab11_usb_probe_and_driver_diagnostics.md
+          - 12 Windows package paths: openocd-course/labs/lab12_windows_package_and_script_paths.md
+          - 13 Writing interface configs: openocd-course/labs/lab13_writing_interface_configs.md
+          - 14 Writing target configs: openocd-course/labs/lab14_writing_target_configs.md
+          - 15 Writing board configs: openocd-course/labs/lab15_writing_board_configs.md
+          - 16 TI C2000 case study: openocd-course/labs/lab16_ti_c2000_xds100_case_study.md
+          - 17 XDS100 driver automation: openocd-course/labs/lab17_xds100_driver_binding_automation.md
+          - 18 AVRDUDE bridge: openocd-course/labs/lab18_avrdude_bridge_and_delegation.md
+          - 19 Vendor fork audit: openocd-course/labs/lab19_vendor_fork_audit.md
+          - 20 Support metadata: openocd-course/labs/lab20_zephyr_style_support_metadata.md
+          - 21 Build and regression: openocd-course/labs/lab21_build_and_regression_strategy.md
+          - 22 Backend triage: openocd-course/labs/lab22_backend_batch_triage.md
+          - 23 Documentation and releases: openocd-course/labs/lab23_documentation_and_release_notes.md
+          - 24 Capstone support package: openocd-course/labs/lab24_capstone_support_package.md
   - Reference:
-      - Configure flags: reference/configure-flags.md
-      - Output layout: reference/output-layout.md
-      - Support matrix: reference/support-matrix.md
-      - Legacy command manual: reference/legacy-manual.md
+      - Configure flags: reference/configure_flags.md
+      - Output layout: reference/output_layout.md
+      - Support matrix: reference/support_matrix.md
+      - Legacy command manual: reference/legacy_manual.md
   - Architecture (C4):
       - Overview: architecture/index.md
       - System context: architecture/context.md
       - Runtime containers: architecture/containers.md
       - Components and call flow: architecture/components.md
       - Deployment view: architecture/deployment.md
-      - Build and release: architecture/build-and-release.md
-      - Source map: architecture/source-map.md
+      - Build and release: architecture/build_and_release.md
+      - Source map: architecture/source_map.md
       - Architecture decisions: architecture/decisions.md
   - Development:
       - Documentation workflow: development/documentation.md
-      - Documentation architecture: development/documentation-architecture.md
-      - Repository layout: development/repository-layout.md
-      - Source catalog: development/source-catalog.md
-      - Build system: development/build-system.md
-      - Build review: development/build-review.md
+      - Documentation architecture: development/documentation_architecture.md
+      - Repository layout: development/repository_layout.md
+      - Source catalog: development/source_catalog.md
+      - Build system: development/build_system.md
+      - Build review: development/build_review.md
       - Integration and tooling:
-          - Debug-server wrappers: development/debug-server-wrappers.md
-          - TI debug adapters: development/ti-debug-adapters.md
-          - Microchip feature organization: development/microchip-feature-base.md
-          - AVRDUDE integration audit: development/avrdude-integration-audit.md
-          - Vendor fork audit: development/openocd-vendor-fork-audit.md
-          - Zephyr-style support organization: development/zephyr-style-support-organization.md
-      - Adding vendor support: development/adding-new-vendor-mcu-programmer.md
-      - PICkit 4 RI4 lessons: development/pickit4-ri4-lessons.md
+          - Debug-server wrappers: development/debug_server_wrappers.md
+          - TI debug adapters: development/ti_debug_adapters.md
+          - Microchip feature organization: development/microchip_feature_base.md
+          - AVRDUDE integration audit: development/avrdude_integration_audit.md
+          - Vendor fork audit: development/openocd_vendor_fork_audit.md
+          - Zephyr-style support organization: development/zephyr_style_support_organization.md
+      - Adding vendor support: development/adding_new_vendor_mcu_programmer.md
+      - PICkit 4 RI4 lessons: development/pickit4_ri4_lessons.md
       - Vendor audit:
-          - Checklist: development/vendor-audit-phased-checklist.md
-          - Phase 1 - TI triage: development/vendor-audit-phase1-ti-triage.md
-          - Phase 2 - TI config: development/vendor-audit-phase2-ti-config.md
-          - Phase 3 - TI programmer: development/vendor-audit-phase3-ti-programmer.md
-          - Phase 4 - TI target attach: development/vendor-audit-phase4-ti-target-attach.md
-          - Phase 5 - TI flash support: development/vendor-audit-phase5-ti-flash-support.md
-          - Phase 6 - TI board examples: development/vendor-audit-phase6-ti-board-examples.md
-          - Phase 7 - TI build regression: development/vendor-audit-phase7-ti-build-regression.md
-          - Phase 8 - TI documentation status: development/vendor-audit-phase8-ti-documentation-status.md
-          - Phase 9 - AVRDUDE support index: development/vendor-audit-phase9-avrdude-support-index.md
-          - Phase 10 - Backend hardware queue: development/vendor-audit-phase10-backend-hardware-queue.md
-          - Phase 11 - Support validation tooling: development/vendor-audit-phase11-support-validation-tooling.md
+          - Checklist: development/vendor_audit_phased_checklist.md
+          - Phase 1 - TI triage: development/vendor_audit_phase1_ti_triage.md
+          - Phase 2 - TI config: development/vendor_audit_phase2_ti_config.md
+          - Phase 3 - TI programmer: development/vendor_audit_phase3_ti_programmer.md
+          - Phase 4 - TI target attach: development/vendor_audit_phase4_ti_target_attach.md
+          - Phase 5 - TI flash support: development/vendor_audit_phase5_ti_flash_support.md
+          - Phase 6 - TI board examples: development/vendor_audit_phase6_ti_board_examples.md
+          - Phase 7 - TI build regression: development/vendor_audit_phase7_ti_build_regression.md
+          - Phase 8 - TI documentation status: development/vendor_audit_phase8_ti_documentation_status.md
+          - Phase 9 - AVRDUDE support index: development/vendor_audit_phase9_avrdude_support_index.md
+          - Phase 10 - Backend hardware queue: development/vendor_audit_phase10_backend_hardware_queue.md
+          - Phase 11 - Support validation tooling: development/vendor_audit_phase11_support_validation_tooling.md
       - Historical and merge records:
-          - Fix notes: development/fix-notes.md
-          - Change history: development/change-history.md
-          - Merge manifest: development/merge-manifest.md
-          - Integration chat 2026-07-17: development/chat-record-2026-07-17.md
-          - Integration chat 2026-07-21: development/chat-record-2026-07-21.md
+          - Fix notes: development/fix_notes.md
+          - Change history: development/change_history.md
+          - Merge manifest: development/merge_manifest.md
+          - Integration chat 2026-07-17: development/chat_record_2026_07_17.md
+          - Integration chat 2026-07-21: development/chat_record_2026_07_21.md

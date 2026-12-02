@@ -62,7 +62,7 @@ $ docker build -f docker/Dockerfile.docs --target export \
 - Put failure messages in the troubleshooting page.
 - Link to the legacy command manual instead of copying it.
 - Keep navigation entries in `mkdocs.yml` when adding a new user-facing page.
-- Regenerate `docs/reference/support-matrix.md` after changing board,
+- Regenerate `docs/reference/support_matrix.md` after changing board,
   interface, FPGA/CPLD, SVD, or support metadata files.
 - Keep the Pages workflow build command aligned with the strict local command;
   deployment should publish only the generated `site/` directory.

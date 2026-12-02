@@ -4171,7 +4171,7 @@ File: openocd.info,  Node: FAQ,  Next: Tcl Crash Course,  Prev: Tcl Scripting AP
      Error: arm7_9_common.c:561 arm7_9_execute_sys_speed(): timeout
      waiting for SYSCOMP
 
-     TODO.
+     docs/project/todo.md.
 
 
 File: openocd.info,  Node: Tcl Crash Course,  Next: License,  Prev: FAQ,  Up: Top

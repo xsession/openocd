@@ -71,5 +71,5 @@ always show both the OpenOCD executable path and the script path.
 - Keep the runtime image's `/opt/openocd/bin` and
   `/opt/openocd/share/openocd/scripts` together.
 
-See [Docker packaging](../deployment/docker-packaging.md), [CI](../deployment/ci.md),
+See [Docker packaging](../deployment/docker_packaging.md), [CI](../deployment/ci.md),
 and [troubleshooting](../deployment/troubleshooting.md) for operational steps.

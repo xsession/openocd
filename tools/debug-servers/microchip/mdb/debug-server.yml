@@ -32,7 +32,7 @@ external_dependencies:
     required: true
 repo_dependencies:
   docs:
-    - docs/usage/microchip-mdb-gdb-facade.md
+    - docs/usage/microchip_mdb_gdb_facade.md
     - docs/programmers/microchip-pickit-icd.md
   examples:
     - examples/vscode/microchip-mdb-cortex-debug/

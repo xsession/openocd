@@ -97,8 +97,8 @@ files.
 - `tcl/board/ti/tms320f28m35x-dual-core-xds100v3.cfg`
 - `tcl/target/ti/tms320f28m35x-dual-core.cfg`
 - `tcl/target/ti/c2000-icepick-scan.cfg`
-- `docs/usage/tms320f28m35x-debug-findings.md`
-- `docs/usage/vscode-f28m35x-dual-core.md`
+- `docs/usage/tms320f28m35x_debug_findings.md`
+- `docs/usage/vscode_f28m35x_dual_core.md`
 - `examples/vscode/f28m35x-cortex-debug/`
 
 ## Ports

@@ -24,8 +24,8 @@ the containers are maintainability boundaries, not separate processes.
 3. [Components and call flow](components.md) ties the model to C source files.
 4. [Deployment view](deployment.md) explains native, Docker, package, and
    remote-debug layouts.
-5. [Source map](source-map.md) is the contributor lookup table.
-6. [Build and release](build-and-release.md) explains how source becomes an
+5. [Source map](source_map.md) is the contributor lookup table.
+6. [Build and release](build_and_release.md) explains how source becomes an
    installed OpenOCD package.
 7. [Architecture decisions](decisions.md) records the boundaries that should
    remain stable while the fork evolves.
@@ -74,4 +74,4 @@ The model is derived from the current source and build graph, especially:
 The diagrams intentionally describe stable responsibilities, not every one of
 the hundreds of individual target, flash, adapter, or board definitions.
 Those detailed registries remain in the source and in the generated
-[support matrix](../reference/support-matrix.md).
+[support matrix](../reference/support_matrix.md).

@@ -284,7 +284,7 @@ The following steps should be followed to produce each release:
    itself ... to files which are part of the version identification scheme
    or release process; and to create the version tag; and then to open the
    merge window for the next release cycle.
-  -# Finalize @c the NEWS file to describe the changes in the release
+  -# Finalize @c the news file to describe the changes in the release
     - This file is used to automatically post "blurbs" about the project.
     - This material should have been produced during the development cycle,
       by adding items for each @c NEWS-worthy contribution, when committed
@@ -292,7 +292,7 @@ The following steps should be followed to produce each release:
       opening the RC phase of the release, is the commitment to hold all
       further such contributions until the next merge window opens.)
     - The RM should make sure nothing important was omitted, as part of
-      the RC1 cycle.  From then on, no more updates to NEWS content should
+      the RC1 cycle.  From then on, no more updates to news content should
       be needed (except to seed the process for the next release, or maybe
       if a significant and longstanding bug is fixed late in the RC phase).
   -# Bump library version if our API changed (not yet required)
@@ -343,7 +343,7 @@ git tag -m "The openocd-${PACKAGE_VERSION} release." "${PACKAGE_TAG}"
     - SF.net:
      -# Under "Project Admin", use the "File Manager"
      -# Create a new folder under "openocd" named "${PACKAGE_VERSION}"
-     -# Upload the @c NEWS file and mark it as the release notes.
+     -# Upload the @c news file and mark it as the release notes.
      -# Upload the three source archive files, using the Web interface,
      	into that folder.  Verify the upload worked OK by checking the
 	MD5 and SHA1 checksums computed by SourceForge against the
@@ -378,8 +378,8 @@ git tag -m "The openocd-${PACKAGE_VERSION} release." "${PACKAGE_TAG}"
      - For a new minor release cycle, increment the release's minor number
      - For a new major release cycle, increment the release's major number
        and zero its minor number
-  - Archive @c NEWS file as "<code>doc/news/NEWS-${PACKAGE_VERSION}</code>".
-  - Create a new @c NEWS file for the next release
+  - Archive @c news file as "<code>doc/news/NEWS-${PACKAGE_VERSION}</code>".
+  - Create a new @c news file for the next release
   - Commit those changes.
   - Push all the updates to mainline.
      - Last updates for the release, including the release tag (you
@@ -457,7 +457,7 @@ patching of the configure script.  The final release script should be
 able to manage most steps of the processes.  The steps requiring user
 input could be guided by an "assistant" that walks the Release Manager
 through the process from beginning to end, performing basic sanity
-checks on their various inputs (e.g. the @c NEWS blurb).
+checks on their various inputs (e.g. the @c news blurb).
 
  */
 /** @file

@@ -51,9 +51,9 @@ repo_dependencies:
     - tcl/target/ti/tms320f28m35x-dual-core.cfg
     - tcl/target/ti/c2000-icepick-scan.cfg
   docs:
-    - docs/usage/tms320f28m35x-debug-findings.md
-    - docs/usage/vscode-f28m35x-dual-core.md
-    - docs/targets/ti-c2000-support.md
+    - docs/usage/tms320f28m35x_debug_findings.md
+    - docs/usage/vscode_f28m35x_dual_core.md
+    - docs/targets/ti_c2000_support.md
   examples:
     - examples/c2000/
     - examples/vscode/f28m35x-cortex-debug/

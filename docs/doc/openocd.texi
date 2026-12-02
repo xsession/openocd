@@ -273,7 +273,7 @@ All users and developers are encouraged to review, test, discuss and vote
 for changes in Gerrit. The feedback provides the basis for a maintainer to
 eventually submit the change to the main Git repository.
 
-The @file{HACKING} file, also available as the Patch Guide in the Doxygen
+The @file{docs/project/hacking.md} file, also available as the Patch Guide in the Doxygen
 Developer Manual, contains basic information about how to connect a
 repository to Gerrit, prepare and push patches. Patch authors are expected to
 maintain their changes while they're in Gerrit, respond to feedback and if
@@ -13883,7 +13883,7 @@ The ``jtag device'' commands would thus be in the order shown below. Note:
 log file, I can see these error messages: Error: arm7_9_common.c:561
 arm7_9_execute_sys_speed(): timeout waiting for SYSCOMP
 
-TODO.
+docs/project/todo.md.
 
 @end enumerate
 

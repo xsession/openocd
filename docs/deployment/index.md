@@ -3,7 +3,7 @@
 - [Linux packages](linux.md)
 - [Windows packages](windows.md)
 - [macOS packages](macos.md)
-- [Docker packaging](docker-packaging.md)
+- [Docker packaging](docker_packaging.md)
 - [Artifacts](artifacts.md)
 - [CI](ci.md)
 - [Troubleshooting](troubleshooting.md)

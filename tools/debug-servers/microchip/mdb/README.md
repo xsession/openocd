@@ -62,7 +62,7 @@ specific PIC32 DFP available under `C:\Program Files\Microchip\MPLABX\v6.25\pack
 
 ## Repo Dependencies
 
-- `docs/usage/microchip-mdb-gdb-facade.md`
+- `docs/usage/microchip_mdb_gdb_facade.md`
 - `examples/vscode/microchip-mdb-cortex-debug/`
 - `docs/programmers/microchip-pickit-icd.md`
 

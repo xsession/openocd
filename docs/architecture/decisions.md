@@ -27,7 +27,7 @@ OpenOCD uses static registries for commands, adapters, transports, target
 types, flash drivers, and PLD drivers. A new implementation is incomplete until
 it is declared, compiled, registered, configured, documented, and tested.
 
-The [new-vendor guide](../development/adding-new-vendor-mcu-programmer.md)
+The [new-vendor guide](../development/adding_new_vendor_mcu_programmer.md)
 and [extension table](components.md#extension-points) are the practical
 checklist.
 

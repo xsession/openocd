@@ -24,9 +24,9 @@ programmer support developed for the `xsession/openocd` fork.
 
 See:
 
-- [`docs/targets/ti-tms320-family-support.md`](docs/targets/ti-tms320-family-support.md)
-- [`docs/targets/ti-c2000-support.md`](docs/targets/ti-c2000-support.md)
-- [`docs/targets/ti-mspm0c1103.md`](docs/targets/ti-mspm0c1103.md)
+- [`docs/targets/ti_tms320_family_support.md`](docs/targets/ti_tms320_family_support.md)
+- [`docs/targets/ti_c2000_support.md`](docs/targets/ti_c2000_support.md)
+- [`docs/targets/ti_mspm0c1103.md`](docs/targets/ti_mspm0c1103.md)
 
 ### Microchip programmers
 
@@ -41,7 +41,7 @@ The proprietary PIC/dsPIC ICSP algorithms and device databases are not copied
 into this repository. The integration invokes an installed programming
 backend while presenting one consistent OpenOCD command surface.
 
-See [`docs/programmers/microchip-pickit-icd.md`](docs/programmers/microchip-pickit-icd.md).
+See [`docs/programmers/microchip_pickit_icd.md`](docs/programmers/microchip_pickit_icd.md).
 
 ### Build and deployment
 
@@ -121,7 +121,7 @@ debugging still requires a dsPIC-capable target backend and GDB server.
   vendor integration tooling.
 - `docker/` and `.github/workflows/` contain reproducible packaging and CI.
 
-See [`docs/development/repository-layout.md`](docs/development/repository-layout.md)
+See [`docs/development/repository_layout.md`](docs/development/repository_layout.md)
 before adding a new file or directory.
 
 ## Validation
@@ -135,5 +135,5 @@ The unified package is checked for:
 - OpenOCD compilation when the build environment provides all dependencies;
 - archive checksums.
 
-See [`docs/development/merge-manifest.md`](docs/development/merge-manifest.md) for the exact merge contents and
+See [`docs/development/merge_manifest.md`](docs/development/merge_manifest.md) for the exact merge contents and
 validation status.
