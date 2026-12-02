@@ -1,0 +1,748 @@
+# Auto-generated from automake fragments (reference Linux configuration)
+
+set(BUILT_SOURCES
+    src/startup_tcl.inc
+)
+
+set(DRIVERFILES
+    src/jtag/drivers/angie.c
+    src/jtag/drivers/arm-jtag-ew.c
+    src/jtag/drivers/bitbang.c
+    src/jtag/drivers/bitq.c
+    src/jtag/drivers/buspirate.c
+    src/jtag/drivers/ch347.c
+    src/jtag/drivers/cklink.c
+    src/jtag/drivers/cmsis_dap.c
+    src/jtag/drivers/cmsis_dap_tcp.c
+    src/jtag/drivers/cmsis_dap_usb_bulk.c
+    src/jtag/drivers/cmsis_dap_usb_hid.c
+    src/jtag/drivers/dmem.c
+    src/jtag/drivers/driver.c
+    src/jtag/drivers/dummy.c
+    src/jtag/drivers/esp_usb_jtag.c
+    src/jtag/drivers/ft232r.c
+    src/jtag/drivers/ftdi.c
+    src/jtag/drivers/jlink.c
+    src/jtag/drivers/jtag_dpi.c
+    src/jtag/drivers/jtag_vpi.c
+    src/jtag/drivers/kitprog.c
+    src/jtag/drivers/libusb_helper.c
+    src/jtag/drivers/linuxspidev.c
+    src/jtag/drivers/mpsse.c
+    src/jtag/drivers/nulink_usb.c
+    src/jtag/drivers/opendous.c
+    src/jtag/drivers/openjtag.c
+    src/jtag/drivers/osbdm.c
+    src/jtag/drivers/presto.c
+    src/jtag/drivers/remote_bitbang.c
+    src/jtag/drivers/rlink.c
+    src/jtag/drivers/rlink_speed_table.c
+    src/jtag/drivers/rshim.c
+    src/jtag/drivers/stlink_usb.c
+    src/jtag/drivers/sysfsgpio.c
+    src/jtag/drivers/ti_icdi_usb.c
+    src/jtag/drivers/ulink.c
+    src/jtag/drivers/usbprog.c
+    src/jtag/drivers/vdebug.c
+    src/jtag/drivers/versaloon/usbtoxxx/usbtogpio.c
+    src/jtag/drivers/versaloon/usbtoxxx/usbtojtagraw.c
+    src/jtag/drivers/versaloon/usbtoxxx/usbtopwr.c
+    src/jtag/drivers/versaloon/usbtoxxx/usbtoswd.c
+    src/jtag/drivers/versaloon/usbtoxxx/usbtoxxx.c
+    src/jtag/drivers/versaloon/versaloon.c
+    src/jtag/drivers/vsllink.c
+    src/jtag/drivers/xds110.c
+    src/jtag/drivers/xlnx-xvc.c
+    src/jtag/drivers/xvc.c
+)
+
+set(src_avr_libavr_la_SOURCES
+    src/avr/avr_catalog.c
+    src/avr/avr_catalog.h
+    src/avr/avr_catalog_data.c
+    src/avr/programmers/usbasp.c
+    src/avr/programmers/usbasp.h
+)
+
+set(src_flash_libflash_la_SOURCES
+    src/flash/common.c
+    src/flash/common.h
+)
+
+set(src_flash_nand_libocdflashnand_la_SOURCES
+    src/flash/nand/arm_io.c
+    src/flash/nand/arm_io.h
+    src/flash/nand/at91sam9.c
+    src/flash/nand/core.c
+    src/flash/nand/core.h
+    src/flash/nand/davinci.c
+    src/flash/nand/driver.c
+    src/flash/nand/driver.h
+    src/flash/nand/ecc.c
+    src/flash/nand/ecc_kw.c
+    src/flash/nand/fileio.c
+    src/flash/nand/fileio.h
+    src/flash/nand/imp.h
+    src/flash/nand/lpc3180.c
+    src/flash/nand/lpc3180.h
+    src/flash/nand/lpc32xx.c
+    src/flash/nand/lpc32xx.h
+    src/flash/nand/mx3.c
+    src/flash/nand/mx3.h
+    src/flash/nand/mxc.c
+    src/flash/nand/mxc.h
+    src/flash/nand/nonce.c
+    src/flash/nand/nuc910.c
+    src/flash/nand/nuc910.h
+    src/flash/nand/orion.c
+    src/flash/nand/s3c2410.c
+    src/flash/nand/s3c2412.c
+    src/flash/nand/s3c2440.c
+    src/flash/nand/s3c2443.c
+    src/flash/nand/s3c24xx.c
+    src/flash/nand/s3c24xx.h
+    src/flash/nand/s3c24xx_regs.h
+    src/flash/nand/s3c6400.c
+    src/flash/nand/tcl.c
+)
+
+set(src_flash_nor_libocdflashnor_la_SOURCES
+    src/flash/nor/aduc702x.c
+    src/flash/nor/aducm360.c
+    src/flash/nor/am13e230x.c
+    src/flash/nor/am13e230x.h
+    src/flash/nor/ambiqmicro.c
+    src/flash/nor/artery.c
+    src/flash/nor/artery.h
+    src/flash/nor/at91sam3.c
+    src/flash/nor/at91sam4.c
+    src/flash/nor/at91sam4l.c
+    src/flash/nor/at91sam7.c
+    src/flash/nor/at91samd.c
+    src/flash/nor/ath79.c
+    src/flash/nor/atsame5.c
+    src/flash/nor/atsamv.c
+    src/flash/nor/avrf.c
+    src/flash/nor/bl602.c
+    src/flash/nor/bluenrg-x.c
+    src/flash/nor/bluenrg-x.h
+    src/flash/nor/cc23xx.c
+    src/flash/nor/cc23xx.h
+    src/flash/nor/cc26xx.c
+    src/flash/nor/cc26xx.h
+    src/flash/nor/cc27xx.c
+    src/flash/nor/cc27xx.h
+    src/flash/nor/cc3220sf.c
+    src/flash/nor/cc3220sf.h
+    src/flash/nor/cc_lpf3_base.c
+    src/flash/nor/cc_lpf3_base.h
+    src/flash/nor/cc_lpf3_flash.c
+    src/flash/nor/cc_lpf3_flash.h
+    src/flash/nor/cfi.c
+    src/flash/nor/cfi.h
+    src/flash/nor/core.c
+    src/flash/nor/core.h
+    src/flash/nor/driver.h
+    src/flash/nor/drivers.c
+    src/flash/nor/dsp5680xx_flash.c
+    src/flash/nor/dw-spi-helper.h
+    src/flash/nor/dw-spi.c
+    src/flash/nor/efm32.c
+    src/flash/nor/em357.c
+    src/flash/nor/eneispif.c
+    src/flash/nor/esirisc_flash.c
+    src/flash/nor/faux.c
+    src/flash/nor/fespi.c
+    src/flash/nor/fm3.c
+    src/flash/nor/fm4.c
+    src/flash/nor/hpm_xpi.c
+    src/flash/nor/imp.h
+    src/flash/nor/jtagspi.c
+    src/flash/nor/kinetis.c
+    src/flash/nor/kinetis_ke.c
+    src/flash/nor/lpc2000.c
+    src/flash/nor/lpc288x.c
+    src/flash/nor/lpc2900.c
+    src/flash/nor/lpcspifi.c
+    src/flash/nor/max32xxx.c
+    src/flash/nor/mchp_ri4.c
+    src/flash/nor/mdr.c
+    src/flash/nor/mrvlqspi.c
+    src/flash/nor/msp432.c
+    src/flash/nor/msp432.h
+    src/flash/nor/mspm0.c
+    src/flash/nor/mspm33.c
+    src/flash/nor/niietcm4.c
+    src/flash/nor/non_cfi.c
+    src/flash/nor/non_cfi.h
+    src/flash/nor/npcx.c
+    src/flash/nor/nrf5.c
+    src/flash/nor/numicro.c
+    src/flash/nor/ocl.c
+    src/flash/nor/ocl.h
+    src/flash/nor/pic32mx.c
+    src/flash/nor/psoc4.c
+    src/flash/nor/psoc5lp.c
+    src/flash/nor/psoc6.c
+    src/flash/nor/qn908x.c
+    src/flash/nor/read_only.c
+    src/flash/nor/renesas_rpchf.c
+    src/flash/nor/rp2xxx.c
+    src/flash/nor/rsl10.c
+    src/flash/nor/sfdp.c
+    src/flash/nor/sfdp.h
+    src/flash/nor/sh_qspi.c
+    src/flash/nor/sim3x.c
+    src/flash/nor/spi.c
+    src/flash/nor/spi.h
+    src/flash/nor/stellaris.c
+    src/flash/nor/stm32f1x.c
+    src/flash/nor/stm32f2x.c
+    src/flash/nor/stm32h7x.c
+    src/flash/nor/stm32l4x.c
+    src/flash/nor/stm32l4x.h
+    src/flash/nor/stm32lx.c
+    src/flash/nor/stmqspi.c
+    src/flash/nor/stmqspi.h
+    src/flash/nor/stmsmi.c
+    src/flash/nor/str7x.c
+    src/flash/nor/str9x.c
+    src/flash/nor/str9xpec.c
+    src/flash/nor/swm050.c
+    src/flash/nor/tcl.c
+    src/flash/nor/ti_f28004x_serial.c
+    src/flash/nor/tms470.c
+    src/flash/nor/virtual.c
+    src/flash/nor/w600.c
+    src/flash/nor/xcf.c
+    src/flash/nor/xmc1xxx.c
+    src/flash/nor/xmc4xxx.c
+)
+
+set(src_helper_libhelper_la_SOURCES
+    src/helper/align.h
+    src/helper/base64.c
+    src/helper/base64.h
+    src/helper/binarybuffer.c
+    src/helper/binarybuffer.h
+    src/helper/bitfield.h
+    src/helper/bits.h
+    src/helper/command.c
+    src/helper/command.h
+    src/helper/compiler.h
+    src/helper/configuration.c
+    src/helper/configuration.h
+    src/helper/crc32.c
+    src/helper/crc32.h
+    src/helper/fileio.c
+    src/helper/fileio.h
+    src/helper/jep106.c
+    src/helper/jep106.h
+    src/helper/jep106.inc
+    src/helper/jim-nvp.c
+    src/helper/jim-nvp.h
+    src/helper/list.h
+    src/helper/log.c
+    src/helper/log.h
+    src/helper/nvp.c
+    src/helper/nvp.h
+    src/helper/options.c
+    src/helper/replacements.c
+    src/helper/replacements.h
+    src/helper/string_choices.h
+    src/helper/system.h
+    src/helper/time_support.c
+    src/helper/time_support.h
+    src/helper/time_support_common.c
+    src/helper/types.h
+    src/helper/util.c
+    src/helper/util.h
+)
+
+set(src_jtag_drivers_libocdjtagdrivers_la_SOURCES
+    src/jtag/drivers/angie.c
+    src/jtag/drivers/arm-jtag-ew.c
+    src/jtag/drivers/bitbang.c
+    src/jtag/drivers/bitbang.h
+    src/jtag/drivers/bitq.c
+    src/jtag/drivers/bitq.h
+    src/jtag/drivers/buspirate.c
+    src/jtag/drivers/ch347.c
+    src/jtag/drivers/cklink.c
+    src/jtag/drivers/cmsis_dap.c
+    src/jtag/drivers/cmsis_dap.h
+    src/jtag/drivers/cmsis_dap_tcp.c
+    src/jtag/drivers/cmsis_dap_usb_bulk.c
+    src/jtag/drivers/cmsis_dap_usb_hid.c
+    src/jtag/drivers/dmem.c
+    src/jtag/drivers/driver.c
+    src/jtag/drivers/dummy.c
+    src/jtag/drivers/esp_usb_jtag.c
+    src/jtag/drivers/ft232r.c
+    src/jtag/drivers/ftdi.c
+    src/jtag/drivers/jlink.c
+    src/jtag/drivers/jtag_dpi.c
+    src/jtag/drivers/jtag_vpi.c
+    src/jtag/drivers/kitprog.c
+    src/jtag/drivers/libftdi_helper.h
+    src/jtag/drivers/libusb_helper.c
+    src/jtag/drivers/libusb_helper.h
+    src/jtag/drivers/linuxspidev.c
+    src/jtag/drivers/minidriver_imp.h
+    src/jtag/drivers/mpsse.c
+    src/jtag/drivers/mpsse.h
+    src/jtag/drivers/nulink_usb.c
+    src/jtag/drivers/opendous.c
+    src/jtag/drivers/openjtag.c
+    src/jtag/drivers/osbdm.c
+    src/jtag/drivers/presto.c
+    src/jtag/drivers/remote_bitbang.c
+    src/jtag/drivers/rlink.c
+    src/jtag/drivers/rlink.h
+    src/jtag/drivers/rlink_dtc_cmd.h
+    src/jtag/drivers/rlink_ep1_cmd.h
+    src/jtag/drivers/rlink_speed_table.c
+    src/jtag/drivers/rlink_st7.h
+    src/jtag/drivers/rshim.c
+    src/jtag/drivers/stlink_usb.c
+    src/jtag/drivers/sysfsgpio.c
+    src/jtag/drivers/ti_icdi_usb.c
+    src/jtag/drivers/ulink.c
+    src/jtag/drivers/usbprog.c
+    src/jtag/drivers/vdebug.c
+    src/jtag/drivers/versaloon/usbtoxxx/usbtogpio.c
+    src/jtag/drivers/versaloon/usbtoxxx/usbtojtagraw.c
+    src/jtag/drivers/versaloon/usbtoxxx/usbtopwr.c
+    src/jtag/drivers/versaloon/usbtoxxx/usbtoswd.c
+    src/jtag/drivers/versaloon/usbtoxxx/usbtoxxx.c
+    src/jtag/drivers/versaloon/usbtoxxx/usbtoxxx.h
+    src/jtag/drivers/versaloon/usbtoxxx/usbtoxxx_internal.h
+    src/jtag/drivers/versaloon/versaloon.c
+    src/jtag/drivers/versaloon/versaloon.h
+    src/jtag/drivers/versaloon/versaloon_include.h
+    src/jtag/drivers/versaloon/versaloon_internal.h
+    src/jtag/drivers/vsllink.c
+    src/jtag/drivers/xds110.c
+    src/jtag/drivers/xlnx-xvc.c
+    src/jtag/drivers/xvc.c
+)
+
+set(src_jtag_drivers_usb_blaster_libocdusbblaster_la_SOURCES
+    src/jtag/drivers/usb_blaster/ublast2_access_libusb.c
+    src/jtag/drivers/usb_blaster/ublast_access.h
+    src/jtag/drivers/usb_blaster/ublast_access_ftdi.c
+    src/jtag/drivers/usb_blaster/usb_blaster.c
+)
+
+set(src_jtag_hla_libocdhla_la_SOURCES
+    src/jtag/hla/hla_interface.c
+    src/jtag/hla/hla_interface.h
+    src/jtag/hla/hla_layout.c
+    src/jtag/hla/hla_layout.h
+    src/jtag/hla/hla_transport.c
+    src/jtag/hla/hla_transport.h
+)
+
+set(src_jtag_libjtag_la_SOURCES
+    src/jtag/adapter.c
+    src/jtag/adapter.h
+    src/jtag/commands.c
+    src/jtag/commands.h
+    src/jtag/core.c
+    src/jtag/interface.c
+    src/jtag/interface.h
+    src/jtag/interfaces.c
+    src/jtag/interfaces.h
+    src/jtag/jtag.h
+    src/jtag/minidriver.h
+    src/jtag/swd.h
+    src/jtag/swim.c
+    src/jtag/swim.h
+    src/jtag/tcl.c
+    src/jtag/tcl.h
+)
+
+set(src_libopenocd_la_SOURCES
+    src/hello.c
+    src/hello.h
+    src/openocd.c
+    src/openocd.h
+)
+
+set(src_openocd_SOURCES
+    src/main.c
+)
+
+set(src_pld_libpld_la_SOURCES
+    src/pld/certus.c
+    src/pld/certus.h
+    src/pld/ecp2_3.c
+    src/pld/ecp2_3.h
+    src/pld/ecp5.c
+    src/pld/ecp5.h
+    src/pld/efinix.c
+    src/pld/gatemate.c
+    src/pld/gowin.c
+    src/pld/intel.c
+    src/pld/lattice.c
+    src/pld/lattice.h
+    src/pld/lattice_bit.c
+    src/pld/lattice_bit.h
+    src/pld/lattice_cmd.h
+    src/pld/pld.c
+    src/pld/pld.h
+    src/pld/raw_bit.c
+    src/pld/raw_bit.h
+    src/pld/virtex2.c
+    src/pld/virtex2.h
+    src/pld/xilinx_bit.c
+    src/pld/xilinx_bit.h
+)
+
+set(src_programmer_libprogrammer_la_SOURCES
+    src/programmer/microchip/pickit4.c
+    src/programmer/microchip/pickit4.h
+)
+
+set(src_rtos_librtos_la_SOURCES
+    src/rtos/chibios.c
+    src/rtos/chromium-ec.c
+    src/rtos/ecos.c
+    src/rtos/embkernel.c
+    src/rtos/freertos.c
+    src/rtos/hwthread.c
+    src/rtos/linux.c
+    src/rtos/linux_header.h
+    src/rtos/mqx.c
+    src/rtos/nuttx.c
+    src/rtos/riot.c
+    src/rtos/rtkernel.c
+    src/rtos/rtos.c
+    src/rtos/rtos.h
+    src/rtos/rtos_chibios_stackings.c
+    src/rtos/rtos_chibios_stackings.h
+    src/rtos/rtos_ecos_stackings.c
+    src/rtos/rtos_ecos_stackings.h
+    src/rtos/rtos_embkernel_stackings.c
+    src/rtos/rtos_embkernel_stackings.h
+    src/rtos/rtos_mqx_stackings.c
+    src/rtos/rtos_mqx_stackings.h
+    src/rtos/rtos_nuttx_stackings.c
+    src/rtos/rtos_nuttx_stackings.h
+    src/rtos/rtos_riot_stackings.c
+    src/rtos/rtos_riot_stackings.h
+    src/rtos/rtos_standard_stackings.c
+    src/rtos/rtos_standard_stackings.h
+    src/rtos/rtos_ucos_iii_stackings.c
+    src/rtos/rtos_ucos_iii_stackings.h
+    src/rtos/threadx.c
+    src/rtos/ucos_iii.c
+    src/rtos/zephyr.c
+)
+
+set(src_rtt_librtt_la_SOURCES
+    src/rtt/rtt.c
+    src/rtt/rtt.h
+    src/rtt/tcl.c
+)
+
+set(src_server_libserver_la_SOURCES
+    src/server/gdb_server.c
+    src/server/gdb_server.h
+    src/server/ipdbg.c
+    src/server/ipdbg.h
+    src/server/rtt_server.c
+    src/server/rtt_server.h
+    src/server/server.c
+    src/server/server.h
+    src/server/tcl_server.c
+    src/server/tcl_server.h
+    src/server/telnet_server.c
+    src/server/telnet_server.h
+)
+
+set(src_svf_libsvf_la_SOURCES
+    src/svf/svf.c
+    src/svf/svf.h
+)
+
+set(src_target_espressif_libespressif_la_SOURCES
+    src/target/espressif/esp.c
+    src/target/espressif/esp.h
+    src/target/espressif/esp32.c
+    src/target/espressif/esp32_apptrace.c
+    src/target/espressif/esp32_apptrace.h
+    src/target/espressif/esp32_sysview.c
+    src/target/espressif/esp32_sysview.h
+    src/target/espressif/esp32s2.c
+    src/target/espressif/esp32s3.c
+    src/target/espressif/esp_algorithm.c
+    src/target/espressif/esp_algorithm.h
+    src/target/espressif/esp_semihosting.c
+    src/target/espressif/esp_semihosting.h
+    src/target/espressif/esp_xtensa.c
+    src/target/espressif/esp_xtensa.h
+    src/target/espressif/esp_xtensa_algorithm.c
+    src/target/espressif/esp_xtensa_algorithm.h
+    src/target/espressif/esp_xtensa_apptrace.c
+    src/target/espressif/esp_xtensa_apptrace.h
+    src/target/espressif/esp_xtensa_semihosting.c
+    src/target/espressif/esp_xtensa_semihosting.h
+    src/target/espressif/esp_xtensa_smp.c
+    src/target/espressif/esp_xtensa_smp.h
+    src/target/espressif/segger_sysview.h
+)
+
+set(src_target_libtarget_la_SOURCES
+    src/target/aarch64.c
+    src/target/aarch64.h
+    src/target/adi_v5_dapdirect.c
+    src/target/adi_v5_jtag.c
+    src/target/adi_v5_swd.c
+    src/target/algorithm.c
+    src/target/algorithm.h
+    src/target/arc.c
+    src/target/arc.h
+    src/target/arc_cmd.c
+    src/target/arc_cmd.h
+    src/target/arc_jtag.c
+    src/target/arc_jtag.h
+    src/target/arc_mem.c
+    src/target/arc_mem.h
+    src/target/arm.h
+    src/target/arm11.c
+    src/target/arm11.h
+    src/target/arm11_dbgtap.c
+    src/target/arm11_dbgtap.h
+    src/target/arm720t.c
+    src/target/arm720t.h
+    src/target/arm7_9_common.c
+    src/target/arm7_9_common.h
+    src/target/arm7tdmi.c
+    src/target/arm7tdmi.h
+    src/target/arm920t.c
+    src/target/arm920t.h
+    src/target/arm926ejs.c
+    src/target/arm926ejs.h
+    src/target/arm946e.c
+    src/target/arm946e.h
+    src/target/arm966e.c
+    src/target/arm966e.h
+    src/target/arm9tdmi.c
+    src/target/arm9tdmi.h
+    src/target/arm_adi_v5.c
+    src/target/arm_adi_v5.h
+    src/target/arm_coresight.h
+    src/target/arm_cti.c
+    src/target/arm_cti.h
+    src/target/arm_dap.c
+    src/target/arm_disassembler.c
+    src/target/arm_disassembler.h
+    src/target/arm_dpm.c
+    src/target/arm_dpm.h
+    src/target/arm_jtag.c
+    src/target/arm_jtag.h
+    src/target/arm_opcodes.h
+    src/target/arm_semihosting.c
+    src/target/arm_semihosting.h
+    src/target/arm_simulator.c
+    src/target/arm_simulator.h
+    src/target/arm_tpiu_swo.c
+    src/target/arm_tpiu_swo.h
+    src/target/armv4_5.c
+    src/target/armv4_5.h
+    src/target/armv4_5_cache.c
+    src/target/armv4_5_cache.h
+    src/target/armv4_5_mmu.c
+    src/target/armv4_5_mmu.h
+    src/target/armv7a.c
+    src/target/armv7a.h
+    src/target/armv7a_cache.c
+    src/target/armv7a_cache.h
+    src/target/armv7a_cache_l2x.c
+    src/target/armv7a_cache_l2x.h
+    src/target/armv7a_mmu.c
+    src/target/armv7a_mmu.h
+    src/target/armv7m.c
+    src/target/armv7m.h
+    src/target/armv7m_cache.c
+    src/target/armv7m_cache.h
+    src/target/armv7m_trace.c
+    src/target/armv7m_trace.h
+    src/target/armv8.c
+    src/target/armv8.h
+    src/target/armv8_cache.c
+    src/target/armv8_cache.h
+    src/target/armv8_dpm.c
+    src/target/armv8_dpm.h
+    src/target/armv8_opcodes.c
+    src/target/armv8_opcodes.h
+    src/target/avr32_ap7k.c
+    src/target/avr32_ap7k.h
+    src/target/avr32_jtag.c
+    src/target/avr32_jtag.h
+    src/target/avr32_mem.c
+    src/target/avr32_mem.h
+    src/target/avr32_regs.c
+    src/target/avr32_regs.h
+    src/target/avrt.c
+    src/target/avrt.h
+    src/target/breakpoints.c
+    src/target/breakpoints.h
+    src/target/c28x.c
+    src/target/c28x.h
+    src/target/cortex_a.c
+    src/target/cortex_a.h
+    src/target/cortex_m.c
+    src/target/cortex_m.h
+    src/target/dsp563xx.c
+    src/target/dsp563xx.h
+    src/target/dsp563xx_once.c
+    src/target/dsp563xx_once.h
+    src/target/dsp5680xx.c
+    src/target/dsp5680xx.h
+    src/target/embeddedice.c
+    src/target/embeddedice.h
+    src/target/esirisc.c
+    src/target/esirisc.h
+    src/target/esirisc_jtag.c
+    src/target/esirisc_jtag.h
+    src/target/esirisc_regs.h
+    src/target/esirisc_trace.c
+    src/target/esirisc_trace.h
+    src/target/etb.c
+    src/target/etb.h
+    src/target/etm.c
+    src/target/etm.h
+    src/target/etm_dummy.c
+    src/target/etm_dummy.h
+    src/target/fa526.c
+    src/target/feroceon.c
+    src/target/hla_target.c
+    src/target/image.c
+    src/target/image.h
+    src/target/lakemont.c
+    src/target/lakemont.h
+    src/target/ls1_sap.c
+    src/target/mchp_ri4_bridge.c
+    src/target/mchp_ri4_bridge.h
+    src/target/mchp_ri4_native.c
+    src/target/mchp_ri4_native.h
+    src/target/mem_ap.c
+    src/target/mips32.c
+    src/target/mips32.h
+    src/target/mips32_dmaacc.c
+    src/target/mips32_dmaacc.h
+    src/target/mips32_pracc.c
+    src/target/mips32_pracc.h
+    src/target/mips64.c
+    src/target/mips64.h
+    src/target/mips64_pracc.c
+    src/target/mips64_pracc.h
+    src/target/mips_cpu.h
+    src/target/mips_ejtag.c
+    src/target/mips_ejtag.h
+    src/target/mips_m4k.c
+    src/target/mips_m4k.h
+    src/target/mips_mips64.c
+    src/target/mips_mips64.h
+    src/target/oocd_capstone.h
+    src/target/quark_d20xx.c
+    src/target/quark_x10xx.c
+    src/target/register.c
+    src/target/register.h
+    src/target/rtt.c
+    src/target/rtt.h
+    src/target/semihosting_common.c
+    src/target/semihosting_common.h
+    src/target/smp.c
+    src/target/smp.h
+    src/target/stm8.c
+    src/target/target.c
+    src/target/target.h
+    src/target/target_request.c
+    src/target/target_request.h
+    src/target/target_type.h
+    src/target/testee.c
+    src/target/tms320.c
+    src/target/tms320.h
+    src/target/trace.c
+    src/target/trace.h
+    src/target/x86_32_common.c
+    src/target/x86_32_common.h
+    src/target/xscale.c
+    src/target/xscale.h
+)
+
+set(src_target_openrisc_libopenrisc_la_SOURCES
+    src/target/openrisc/jsp_server.c
+    src/target/openrisc/jsp_server.h
+    src/target/openrisc/or1k.c
+    src/target/openrisc/or1k.h
+    src/target/openrisc/or1k_du.h
+    src/target/openrisc/or1k_du_adv.c
+    src/target/openrisc/or1k_tap.h
+    src/target/openrisc/or1k_tap_mohor.c
+    src/target/openrisc/or1k_tap_vjtag.c
+    src/target/openrisc/or1k_tap_xilinx_bscan.c
+)
+
+set(src_target_riscv_libriscv_la_SOURCES
+    src/target/riscv/batch.c
+    src/target/riscv/batch.h
+    src/target/riscv/debug_defines.c
+    src/target/riscv/debug_defines.h
+    src/target/riscv/debug_reg_printer.c
+    src/target/riscv/debug_reg_printer.h
+    src/target/riscv/encoding.h
+    src/target/riscv/field_helpers.h
+    src/target/riscv/gdb_regs.h
+    src/target/riscv/opcodes.h
+    src/target/riscv/program.c
+    src/target/riscv/program.h
+    src/target/riscv/riscv-011.c
+    src/target/riscv/riscv-011.h
+    src/target/riscv/riscv-011_reg.c
+    src/target/riscv/riscv-011_reg.h
+    src/target/riscv/riscv-013.c
+    src/target/riscv/riscv-013.h
+    src/target/riscv/riscv-013_reg.c
+    src/target/riscv/riscv-013_reg.h
+    src/target/riscv/riscv.c
+    src/target/riscv/riscv.h
+    src/target/riscv/riscv_reg.c
+    src/target/riscv/riscv_reg.h
+    src/target/riscv/riscv_reg_impl.h
+    src/target/riscv/riscv_semihosting.c
+)
+
+set(src_target_xtensa_libxtensa_la_SOURCES
+    src/target/xtensa/xtensa.c
+    src/target/xtensa/xtensa.h
+    src/target/xtensa/xtensa_chip.c
+    src/target/xtensa/xtensa_chip.h
+    src/target/xtensa/xtensa_debug_module.c
+    src/target/xtensa/xtensa_debug_module.h
+    src/target/xtensa/xtensa_fileio.c
+    src/target/xtensa/xtensa_fileio.h
+    src/target/xtensa/xtensa_regs.h
+)
+
+set(src_transport_libtransport_la_SOURCES
+    src/transport/transport.c
+    src/transport/transport.h
+)
+
+set(src_xsvf_libxsvf_la_SOURCES
+    src/xsvf/xsvf.c
+    src/xsvf/xsvf.h
+)
+
+set(STARTUP_TCL_SRCS
+    src/flash/startup.tcl
+    src/helper/startup.tcl
+    src/jtag/startup.tcl
+    src/server/startup.tcl
+    src/target/startup.tcl
+    src/target/riscv/startup.tcl
+)

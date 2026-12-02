@@ -1,0 +1,238 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { OpenOcdBridge, type BridgeStatus } from '../api/bridge';
+import type { ConfigCatalog } from '../../shared/protocol';
+import { defaultSession, defaultSettings, type GuiSettings, type LogEntry, type LogKind, type SessionConfig } from '../types';
+
+interface OpenOcdContextValue {
+  bridge: OpenOcdBridge;
+  status: BridgeStatus;
+  wsConnected: boolean;
+  logs: LogEntry[];
+  catalog?: ConfigCatalog;
+  scanningConfigs: boolean;
+  session: SessionConfig;
+  settings: GuiSettings;
+  setSession: (session: SessionConfig) => void;
+  setSettings: (settings: GuiSettings) => void;
+  addLog: (kind: LogKind, text: string) => void;
+  clearLogs: () => void;
+  reconnectBridge: () => Promise<void>;
+  connectTcl: () => Promise<void>;
+  disconnectTcl: () => Promise<void>;
+  sendCommand: (command: string) => Promise<string>;
+  scanConfigs: () => Promise<ConfigCatalog>;
+  launchProcess: (args: string[]) => void;
+  stopProcess: () => void;
+  readFile: (path: string) => Promise<string>;
+}
+
+const initialStatus: BridgeStatus = {
+  connected: false,
+  host: '127.0.0.1',
+  port: 6666,
+  process: { running: false }
+};
+
+const OpenOcdContext = createContext<OpenOcdContextValue | null>(null);
+
+function loadJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw ? { ...fallback, ...(JSON.parse(raw) as T) } : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function OpenOcdProvider({ children }: { children: ReactNode }) {
+  const bridgeRef = useRef<OpenOcdBridge | undefined>(undefined);
+  if (!bridgeRef.current) bridgeRef.current = new OpenOcdBridge();
+  const bridge = bridgeRef.current;
+
+  const [status, setStatus] = useState<BridgeStatus>(initialStatus);
+  const [wsConnected, setWsConnected] = useState(false);
+  const [logs, setLogs] = useState<LogEntry[]>([]);
+  const [catalog, setCatalog] = useState<ConfigCatalog>();
+  const [scanningConfigs, setScanningConfigs] = useState(false);
+  const [sessionState, setSessionState] = useState<SessionConfig>(() => loadJson('openocd-studio-session', defaultSession));
+  const [settingsState, setSettingsState] = useState<GuiSettings>(() => loadJson('openocd-studio-settings', defaultSettings));
+  const logId = useRef(1);
+
+  const addLog = useCallback((kind: LogKind, text: string) => {
+    if (!text) return;
+    setLogs(current => [
+      ...current.slice(-999),
+      { id: logId.current++, ts: Date.now(), kind, text }
+    ]);
+  }, []);
+
+  useEffect(() => {
+    const offStatus = bridge.on('status', payload => setStatus(payload as BridgeStatus));
+    const offWs = bridge.on('wsState', payload => setWsConnected(Boolean(payload)));
+    const offOutput = bridge.on('processOutput', payload => {
+      const item = payload as { stream: 'stdout' | 'stderr'; data: string };
+      addLog(item.stream, item.data.replace(/\r?\n$/, ''));
+    });
+    const offEvent = bridge.on('serverEvent', payload => {
+      const item = payload as { event: string; data?: string };
+      addLog('event', `${item.event}${item.data ? `: ${item.data}` : ''}`);
+    });
+    const offError = bridge.on('error', payload => addLog('error', String(payload)));
+    bridge.connect(settingsState.wsUrl).catch(error => addLog('error', error.message));
+    return () => {
+      offStatus();
+      offWs();
+      offOutput();
+      offEvent();
+      offError();
+    };
+  }, [addLog, bridge, settingsState.wsUrl]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = settingsState.theme;
+  }, [settingsState.theme]);
+
+  const setSession = useCallback((session: SessionConfig) => {
+    setSessionState(session);
+    window.localStorage.setItem('openocd-studio-session', JSON.stringify(session));
+  }, []);
+
+  const setSettings = useCallback((settings: GuiSettings) => {
+    setSettingsState(settings);
+    window.localStorage.setItem('openocd-studio-settings', JSON.stringify(settings));
+  }, []);
+
+  const reconnectBridge = useCallback(async () => {
+    bridge.disconnect();
+    try {
+      await bridge.connect(settingsState.wsUrl);
+      addLog('info', `Connected to bridge ${settingsState.wsUrl}`);
+    } catch (error) {
+      addLog('error', error instanceof Error ? error.message : String(error));
+    }
+  }, [addLog, bridge, settingsState.wsUrl]);
+
+  const connectTcl = useCallback(async () => {
+    addLog('info', `Connecting to OpenOCD Tcl server at ${settingsState.host}:${settingsState.port}`);
+    try {
+      await bridge.connectTcl(settingsState.host, Number(settingsState.port));
+      addLog('info', 'Connected to OpenOCD Tcl server');
+    } catch (error) {
+      addLog('error', error instanceof Error ? error.message : String(error));
+    }
+  }, [addLog, bridge, settingsState.host, settingsState.port]);
+
+  const disconnectTcl = useCallback(async () => {
+    await bridge.disconnectTcl();
+    addLog('info', 'Disconnected from OpenOCD Tcl server');
+  }, [addLog, bridge]);
+
+  const sendCommand = useCallback(async (command: string) => {
+    const trimmed = command.trim();
+    if (!trimmed) return '';
+    addLog('command', trimmed);
+    try {
+      const output = await bridge.command(trimmed, settingsState.commandTimeoutMs);
+      if (output.trim()) addLog('response', output.replace(/\r?\n$/, ''));
+      return output;
+    } catch (error) {
+      const text = error instanceof Error ? error.message : String(error);
+      addLog('error', text);
+      return `Error: ${text}`;
+    }
+  }, [addLog, bridge, settingsState.commandTimeoutMs]);
+
+  const scanConfigs = useCallback(async () => {
+    setScanningConfigs(true);
+    try {
+      const result = await bridge.scanConfigs(undefined, 30000);
+      setCatalog(result);
+      addLog('info', `Scanned ${result.interfaces.length} interfaces, ${result.targets.length} targets, and ${result.boards.length} boards`);
+      return result;
+    } finally {
+      setScanningConfigs(false);
+    }
+  }, [addLog, bridge]);
+
+  const launchProcess = useCallback((args: string[]) => {
+    try {
+      bridge.launch(sessionState.executable, args, sessionState.cwd);
+    } catch (error) {
+      addLog('error', error instanceof Error ? error.message : String(error));
+      return;
+    }
+    addLog('info', `Launching ${sessionState.executable} ${args.join(' ')}`);
+    if (sessionState.autoConnect) {
+      void (async () => {
+        for (let attempt = 0; attempt < 8; attempt++) {
+          await new Promise(resolve => window.setTimeout(resolve, attempt === 0 ? 700 : 900));
+          try {
+            await bridge.connectTcl(settingsState.host, Number(settingsState.port), 2500);
+            addLog('info', 'Connected to OpenOCD Tcl server');
+            return;
+          } catch {
+          }
+        }
+        addLog('error', 'Automatic Tcl connection did not succeed; use Connect after OpenOCD is ready');
+      })();
+    }
+  }, [addLog, bridge, sessionState.autoConnect, sessionState.cwd, sessionState.executable, settingsState.host, settingsState.port]);
+
+  const stopProcess = useCallback(() => {
+    bridge.stopProcess();
+    addLog('info', 'Stopping OpenOCD process');
+  }, [addLog, bridge]);
+
+  const readFile = useCallback((path: string) => bridge.readFile(path, 10000), [bridge]);
+
+  const value = useMemo<OpenOcdContextValue>(() => ({
+    bridge,
+    status,
+    wsConnected,
+    logs,
+    catalog,
+    scanningConfigs,
+    session: sessionState,
+    settings: settingsState,
+    setSession,
+    setSettings,
+    addLog,
+    clearLogs: () => setLogs([]),
+    reconnectBridge,
+    connectTcl,
+    disconnectTcl,
+    sendCommand,
+    scanConfigs,
+    launchProcess,
+    stopProcess,
+    readFile
+  }), [
+    addLog,
+    bridge,
+    catalog,
+    connectTcl,
+    disconnectTcl,
+    launchProcess,
+    logs,
+    readFile,
+    reconnectBridge,
+    scanConfigs,
+    scanningConfigs,
+    sendCommand,
+    sessionState,
+    setSession,
+    setSettings,
+    settingsState,
+    status,
+    stopProcess,
+    wsConnected
+  ]);
+
+  return <OpenOcdContext.Provider value={value}>{children}</OpenOcdContext.Provider>;
+}
+
+export function useOpenOcd(): OpenOcdContextValue {
+  const context = useContext(OpenOcdContext);
+  if (!context) throw new Error('useOpenOcd must be used inside OpenOcdProvider');
+  return context;
+}

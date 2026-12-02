@@ -149,3 +149,7 @@ docs/_build/
 
 # MPLABX IDE log artifacts
 MPLABXLog*.xml
+
+# OpenOCD Studio GUI
+/gui/node_modules/
+/gui/dist/
