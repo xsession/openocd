@@ -8,7 +8,14 @@
     "dev": "node scripts/dev.mjs",
     "dev:server": "tsx watch server/index.ts",
     "dev:web": "vite",
-    "build": "tsc --noEmit && vite build",
+    "electron:dev": "node scripts/electron-dev.mjs",
+    "electron": "npm run build && node scripts/electron-run.mjs",
+    "build": "tsc --noEmit && vite build && node scripts/build-electron.mjs",
+    "build:web": "tsc --noEmit && vite build",
+    "build:electron": "node scripts/build-electron.mjs",
+    "pack": "npm run build && electron-builder --dir",
+    "dist": "npm run build && electron-builder",
+    "dist:win": "npm run build && electron-builder --win",
     "preview": "vite preview",
     "start": "tsx server/index.ts",
     "typecheck": "tsc --noEmit"
@@ -24,11 +31,15 @@
     "@types/react-dom": "18.3.1",
     "@types/ws": "8.5.13",
     "@vitejs/plugin-react": "4.3.4",
+    "electron": "33.2.0",
+    "electron-builder": "25.1.8",
+    "esbuild": "0.23.1",
     "tsx": "4.19.2",
     "typescript": "5.6.3",
     "vite": "5.4.11"
   },
   "engines": {
     "node": ">=20"
-  }
+  },
+  "main": "dist-electron/main.cjs"
 }

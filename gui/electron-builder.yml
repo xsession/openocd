@@ -1,0 +1,43 @@
+appId: org.openocd.studio
+productName: OpenOCD Studio
+copyright: Copyright © 2026 OpenOCD contributors
+asar: false
+compression: maximum
+directories:
+  output: release
+  buildResources: build-resources
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - package.json
+extraResources:
+  - from: ../tcl
+    to: tcl
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+  artifactName: ${productName}-${version}-windows-${arch}.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: OpenOCD Studio
+portable:
+  artifactName: ${productName}-${version}-portable.${ext}
+linux:
+  target:
+    - AppImage
+  category: Development
+  artifactName: ${productName}-${version}-linux-${arch}.${ext}
+mac:
+  target:
+    - zip
+  category: public.app-category.developer-tools
+  artifactName: ${productName}-${version}-mac-${arch}.${ext}

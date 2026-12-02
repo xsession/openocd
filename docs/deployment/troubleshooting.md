@@ -1,8 +1,8 @@
 # Build troubleshooting
 
-## `./bootstrap: not found`
+## CMake cannot find the source tree
 
-Confirm the Docker context is the repository root and `.dockerignore` does not exclude `bootstrap`, `configure.ac`, `externals/jimtcl`, or `src`.
+Confirm the Docker context is the repository root and `.dockerignore` does not exclude `CMakeLists.txt`, `cmake/`, `externals/jimtcl`, or `src`.
 
 ```console
 $ docker buildx build --no-cache --progress=plain -f docker/Dockerfile.linux-package .
@@ -10,9 +10,9 @@ $ docker buildx build --no-cache --progress=plain -f docker/Dockerfile.linux-pac
 
 The helper `docker/scripts/prepare-openocd-source.sh` supports source files at the context root and one nested `openocd/` directory.
 
-## Autotools errors on Windows checkouts
+## Shell script errors on Windows checkouts
 
-The preparation helper normalizes CRLF for Autotools and shell inputs. Configure Git to preserve LF for source scripts:
+The preparation helper normalizes CRLF for shell inputs. Configure Git to preserve LF for source scripts:
 
 ```powershell
 git config core.autocrlf false

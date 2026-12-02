@@ -3,8 +3,8 @@ status: blocked
 source: local-ti-c2000-lane
 reason: requires real powered recoverable TI C2000 hardware and XDS100/XDS110 probes
 docs:
-  - docs/development/vendor-audit-phase10-backend-hardware-queue.md
-  - docs/targets/ti-c2000-support.md
+  - docs/development/vendor_audit_phase10_backend_hardware_queue.md
+  - docs/targets/ti_c2000_support.md
 acceptance_gates:
   - scan_chain returns expected TAPs
   - targets lists expected C28x target

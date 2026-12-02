@@ -9,7 +9,7 @@ runtime_files:
   interface: tcl/interface/ti/xds110.cfg
 docs:
   - docs/usage/xds110.md
-  - docs/targets/ti-c2000-support.md
+  - docs/targets/ti_c2000_support.md
 validation:
   package_adapter_list: passed
   real_probe_open: pending

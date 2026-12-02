@@ -10,8 +10,8 @@ runtime_files:
 examples:
   - examples/c2000/tms320f280049-xds100v3.cfg
 docs:
-  - docs/targets/ti-c2000-support.md
-  - docs/programmers/ti-xds100.md
+  - docs/targets/ti_c2000_support.md
+  - docs/programmers/ti_xds100.md
 validation:
   package_config_load: passed
   real_hardware_attach: pending

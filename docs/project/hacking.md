@@ -57,7 +57,7 @@ patch:
   To generate a report, run this in the OpenOCD source directory:
   @code
   mkdir build-scanbuild; cd build-scanbuild
-  scan-build ../configure
+  scan-build cmake -S .. -B .
   scan-build make CFLAGS="-std=gnu99 -I. -I../../externals/jimtcl"
   @endcode
 
@@ -86,7 +86,7 @@ patch:
   Example usage:
   @code
   mkdir build-sparse; cd build-sparse
-  ../configure CC=cgcc CFLAGS="-Wsparse-all -Wno-declaration-after-statement \
+  cmake -S .. -B . -DCMAKE_C_COMPILER=cgcc CFLAGS="-Wsparse-all -Wno-declaration-after-statement \
 	   -Wno-unknown-attribute -Wno-transparent-union -Wno-tautological-compare \
        -Wno-vla -Wno-flexible-array-array -D__FLT_EVAL_METHOD__=0"
   make
@@ -100,7 +100,7 @@ patch:
   Example usage:
   @code
   mkdir build-gcov; cd build-gcov
-  ../configure --enable-gcov [...]
+  cmake -S .. -B . -DCMAKE_C_FLAGS="--coverage"
   make
   # ... Now execute your test scenarios to collect OpenOCD code coverage ...
   lcov --capture --directory ./src --output-file openocd-coverage.info

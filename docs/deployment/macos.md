@@ -8,7 +8,7 @@ Install prerequisites:
 
 ```console
 $ xcode-select --install
-$ brew install autoconf automake libtool pkg-config libusb hidapi libftdi libjaylink texinfo
+$ brew install cmake pkg-config libusb hidapi libftdi
 ```
 
 Then run:

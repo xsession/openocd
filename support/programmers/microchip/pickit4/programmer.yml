@@ -10,7 +10,7 @@ runtime_files:
   cmsis_dap_interface: tcl/interface/microchip/pickit4-cmsis-dap.cfg
   ipecmd_fallback: tcl/programmer/microchip/pickit4.cfg
 docs:
-  - docs/programmers/microchip-pickit-icd.md
+  - docs/programmers/microchip_pickit_icd.md
 validation:
   native_command_registration: pending
   package_adapter_list: pending

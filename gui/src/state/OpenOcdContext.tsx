@@ -44,6 +44,12 @@ function loadJson<T>(key: string, fallback: T): T {
   }
 }
 
+function initialSettings(): GuiSettings {
+  const stored = loadJson('openocd-studio-settings', defaultSettings);
+  const wsOverride = new URLSearchParams(window.location.search).get('ws');
+  return wsOverride ? { ...stored, wsUrl: wsOverride } : stored;
+}
+
 export function OpenOcdProvider({ children }: { children: ReactNode }) {
   const bridgeRef = useRef<OpenOcdBridge | undefined>(undefined);
   if (!bridgeRef.current) bridgeRef.current = new OpenOcdBridge();
@@ -55,7 +61,7 @@ export function OpenOcdProvider({ children }: { children: ReactNode }) {
   const [catalog, setCatalog] = useState<ConfigCatalog>();
   const [scanningConfigs, setScanningConfigs] = useState(false);
   const [sessionState, setSessionState] = useState<SessionConfig>(() => loadJson('openocd-studio-session', defaultSession));
-  const [settingsState, setSettingsState] = useState<GuiSettings>(() => loadJson('openocd-studio-settings', defaultSettings));
+  const [settingsState, setSettingsState] = useState<GuiSettings>(initialSettings);
   const logId = useRef(1);
 
   const addLog = useCallback((kind: LogKind, text: string) => {
@@ -78,8 +84,29 @@ export function OpenOcdProvider({ children }: { children: ReactNode }) {
       addLog('event', `${item.event}${item.data ? `: ${item.data}` : ''}`);
     });
     const offError = bridge.on('error', payload => addLog('error', String(payload)));
-    bridge.connect(settingsState.wsUrl).catch(error => addLog('error', error.message));
+    let cancelled = false;
+    let retryTimer = 0;
+    void (async () => {
+      let reportedFailure = false;
+      while (!cancelled && !bridge.connected) {
+        try {
+          await bridge.connect(settingsState.wsUrl);
+          addLog('info', `Connected to bridge ${settingsState.wsUrl}`);
+          return;
+        } catch (error) {
+          if (!reportedFailure) {
+            addLog('error', `${error instanceof Error ? error.message : String(error)}; retrying`);
+            reportedFailure = true;
+          }
+          await new Promise(resolve => {
+            retryTimer = window.setTimeout(resolve, 900);
+          });
+        }
+      }
+    })();
     return () => {
+      cancelled = true;
+      window.clearTimeout(retryTimer);
       offStatus();
       offWs();
       offOutput();
@@ -99,7 +126,9 @@ export function OpenOcdProvider({ children }: { children: ReactNode }) {
 
   const setSettings = useCallback((settings: GuiSettings) => {
     setSettingsState(settings);
-    window.localStorage.setItem('openocd-studio-settings', JSON.stringify(settings));
+    const hasWsOverride = Boolean(new URLSearchParams(window.location.search).get('ws'));
+    const persisted = hasWsOverride ? { ...settings, wsUrl: defaultSettings.wsUrl } : settings;
+    window.localStorage.setItem('openocd-studio-settings', JSON.stringify(persisted));
   }, []);
 
   const reconnectBridge = useCallback(async () => {

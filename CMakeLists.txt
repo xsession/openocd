@@ -282,6 +282,18 @@ foreach(h inttypes.h stdint.h stdio.h stdlib.h strings.h string.h sys/stat.h sys
 endforeach()
 configure_file(cmake/jaylink-config.h.in ${JAYLINK_GEN}/config.h)
 
+# version.h for the pinned libjaylink checkout (0.3.1, libtool interface 2:0:2
+# per the submodule's configure.ac)
+set(JAYLINK_VERSION_PACKAGE_MAJOR 0)
+set(JAYLINK_VERSION_PACKAGE_MINOR 3)
+set(JAYLINK_VERSION_PACKAGE_MICRO 1)
+set(JAYLINK_VERSION_PACKAGE "0.3.1")
+set(JAYLINK_VERSION_LIBRARY_CURRENT 2)
+set(JAYLINK_VERSION_LIBRARY_REVISION 0)
+set(JAYLINK_VERSION_LIBRARY_AGE 2)
+set(JAYLINK_VERSION_LIBRARY "2:0:2")
+configure_file(${JAYLINK_DIR}/libjaylink/version.h.in ${JAYLINK_GEN}/version.h @ONLY)
+
 file(GLOB JAYLINK_SOURCES ${JAYLINK_DIR}/libjaylink/*.c)
 list(REMOVE_ITEM JAYLINK_SOURCES ${JAYLINK_DIR}/libjaylink/version.c)
 add_library(jaylink STATIC ${JAYLINK_SOURCES} ${JAYLINK_DIR}/libjaylink/version.c)

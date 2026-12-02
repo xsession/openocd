@@ -61,6 +61,42 @@ The built frontend is static, but the TypeScript bridge must still run locally f
 npm start
 ```
 
+`npm run build` performs TypeScript validation, builds the web frontend into `dist/`, and bundles the Electron main process plus bridge into `dist-electron/`.
+
+## Electron desktop app
+
+Development mode starts Vite and Electron together:
+
+```sh
+npm run electron:dev
+```
+
+Production mode uses the compiled frontend and an embedded automatically selected loopback bridge port:
+
+```sh
+npm run electron
+```
+
+The Electron main process starts the bridge as a child process, injects its dynamic WebSocket URL into the renderer, and terminates the bridge when the application exits. The browser-oriented settings storage intentionally keeps the default bridge URL instead of persisting this temporary desktop port.
+
+### Package the desktop app
+
+```sh
+npm run pack
+```
+
+This creates an unpacked Windows application in `release/win-unpacked`, which is useful for fast validation.
+
+To create distribution artifacts:
+
+```sh
+npm run dist:win
+```
+
+This currently produces a portable Windows executable in `release/` using electron-builder. The OpenOCD `tcl/` directory is included as an application resource so configuration discovery remains available when the app is run outside the repository checkout.
+
+If Electron is launched from an environment where `ELECTRON_RUN_AS_NODE` is set globally, the provided launcher scripts remove that variable so the desktop runtime starts correctly.
+
 ## Notes
 
 - Command availability depends on the configured target, adapter, architecture, and OpenOCD build. The GUI surfaces command templates and reports OpenOCD's actual error output when a target does not support an operation.

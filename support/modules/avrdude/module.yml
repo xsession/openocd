@@ -15,7 +15,7 @@ generated_metadata:
 openocd_files:
   bridge: tcl/programmer/avrdude/common.tcl
   docs: docs/programmers/avrdude.md
-  audit: docs/development/avrdude-integration-audit.md
+  audit: docs/development/avrdude_integration_audit.md
 native_port_queue:
   - isp-stk500
   - updi

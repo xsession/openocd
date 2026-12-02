@@ -8,8 +8,12 @@ import type { BridgeStatus, ClientMessage, ConfigCatalog, ConfigItem, ServerMess
 
 const serverDir = path.dirname(fileURLToPath(import.meta.url));
 const guiRoot = path.resolve(serverDir, '..');
-const repositoryRoot = path.resolve(guiRoot, '..');
-const defaultConfigRoot = path.join(repositoryRoot, 'tcl');
+const repositoryRoot = process.env.OPENOCD_GUI_REPO_ROOT
+  ? path.resolve(process.env.OPENOCD_GUI_REPO_ROOT)
+  : path.resolve(guiRoot, '..');
+const defaultConfigRoot = process.env.OPENOCD_GUI_TCL_ROOT
+  ? path.resolve(process.env.OPENOCD_GUI_TCL_ROOT)
+  : path.join(repositoryRoot, 'tcl');
 const bridgePort = Number(process.env.OPENOCD_GUI_PORT ?? 4500);
 const maxFileBytes = 8 * 1024 * 1024;
 

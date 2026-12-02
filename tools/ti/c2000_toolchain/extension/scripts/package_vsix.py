@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory() as temp_dir:
     payload = stage / "extension"
     payload.mkdir()
 
-    for name in ["package.json", "readme.md"]:
+    for name in ["package.json", "README.md"]:
         shutil.copy2(extension / name, payload / name)
     shutil.copy2(root / "LICENSE", payload / "LICENSE")
     shutil.copytree(extension / "dist", payload / "dist")

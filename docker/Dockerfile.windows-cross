@@ -165,7 +165,7 @@ COPY --from=libwdi /work/x64/package/libwdi-x64/bin/zadig.exe /usr/local/share/o
 COPY --from=libwdi /work/x64/package/libwdi-x64/bin/wdi-simple.exe /usr/local/share/openocd-windows-tools/bin/x64/wdi-simple.exe
 COPY --from=libwdi /work/x64/package/libwdi-x64/COPYING /usr/local/share/openocd-windows-tools/libwdi/COPYING
 COPY --from=libwdi /work/x64/package/libwdi-x64/COPYING-LGPL /usr/local/share/openocd-windows-tools/libwdi/COPYING-LGPL
-COPY --from=libwdi /work/x64/package/libwdi-x64/readme.md /usr/local/share/openocd-windows-tools/libwdi/readme.md
+COPY --from=libwdi /work/x64/package/libwdi-x64/README.md /usr/local/share/openocd-windows-tools/libwdi/README.md
 RUN chmod +x /usr/local/bin/prepare-openocd-source /usr/local/bin/patch-jimtcl-mingw-aio
 
 RUN set -eux; \

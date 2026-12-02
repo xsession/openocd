@@ -23,7 +23,7 @@ def main() -> int:
         names = set(archive.namelist())
         required = {
             prefix + "VERSION",
-            prefix + "readme.md",
+            prefix + "README.md",
             prefix + "pyproject.toml",
             prefix + "extension/package.json",
             prefix + f"extension/c2000-debug-{version}.vsix",

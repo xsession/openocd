@@ -13,10 +13,6 @@ There are a few prerequisites you will need first:
   - Homebrew (<https://brew.sh/>)
   - MacPorts (<https://www.macports.org/install.php>)
 
-If you're building manually you need Texinfo version 5.0 or later. The
-simplest way to get it is to use Homebrew (`brew install texinfo`) and
-then `export PATH=/usr/local/opt/texinfo/bin:$PATH`.
-
 With Gentoo Prefix you can build the release version or the latest
 devel version (-9999) the usual way described in the Gentoo
 documentation. Alternatively, install the prerequisites and build
@@ -34,7 +30,7 @@ lastest release.
 You can also run:
 
 ```sh
-brew install libtool automake libusb [hidapi] [libftdi]
+brew install cmake pkg-config libusb [hidapi] [libftdi]
 ```
 
 to install the needed dependencies and then proceed with the manual building
@@ -43,14 +39,14 @@ procedure.
 For building with MacPorts you need to run:
 
 ```sh
-sudo port install libtool automake autoconf pkgconfig libusb [libftdi1]
+sudo port install cmake pkgconfig libusb [libftdi1]
 ```
 
-You should also specify LDFLAGS and CPPFLAGS to allow `configure` to use
-MacPorts' libraries, so run configure like this:
+You should also point CMake at MacPorts' libraries:
 
 ```sh
-LDFLAGS=-L/opt/local/lib CPPFLAGS=-I/opt/local/include ./configure [options]
+cmake -S . -B build -DCMAKE_PREFIX_PATH=/opt/local
+cmake --build build
 ```
 
 See [README](https://github.com/xsession/openocd/blob/master/readme.md) for the generic building instructions.

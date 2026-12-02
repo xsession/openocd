@@ -59,15 +59,14 @@ The source-grounded C4 model starts at
 The rendered documentation is published at
 <https://xsession.github.io/openocd/>.
 
-## Clone and bootstrap
+## Clone and build
 
 ```console
 git clone --recursive https://github.com/xsession/openocd.git
 cd openocd
-./bootstrap
-./configure --enable-internal-jimtcl --disable-werror
-make -j"$(nproc)"
-make check
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+ctest --test-dir build
 ```
 
 Do not use a narrow `--enable-targets=` configuration when the additional
@@ -131,7 +130,7 @@ The unified package is checked for:
 - source-tree merge conflicts;
 - missing feature files;
 - Python tests for all Microchip programmer presets;
-- Autotools bootstrap/configuration;
+- CMake configure/build;
 - OpenOCD compilation when the build environment provides all dependencies;
 - archive checksums.
 

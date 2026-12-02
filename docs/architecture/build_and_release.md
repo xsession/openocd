@@ -5,24 +5,26 @@ The repository has two related build products:
 1. the native OpenOCD executable and its installed runtime data;
 2. documentation and platform packages produced by CI/Docker wrappers.
 
-The source tree remains Autotools-based. Docker and GitHub Actions orchestrate
-the same configure/make/install process; they are packaging boundaries, not a
-second implementation.
+The source tree uses a pure CMake build (`CMakeLists.txt` at the repository
+root, helper modules under `cmake/`). Docker and GitHub Actions orchestrate
+the same configure/build/install process; they are packaging boundaries, not
+a second implementation.
 
 ```mermaid
 flowchart LR
-  Source["src/ + tcl/ + contrib/"] --> Bootstrap["bootstrap"]
-  Bootstrap --> Configure["configure.ac -> configure"]
-  Configure --> Make["Makefile.am -> libopenocd + openocd"]
-  Make --> Install["make install"]
+  Source["src/ + tcl/ + contrib/"] --> Configure["cmake -S . -B build"]
+  Configure --> Build["cmake --build build"]
+  Build --> Install["cmake --install build"]
   Install --> Package["Docker/package exporters"]
   Package --> Artifact["Linux / Windows / macOS artifacts"]
 ```
 
 ## Native build graph
 
-`src/Makefile.am` links the executable against `libopenocd.la`, which in turn
-collects the internal libraries:
+`CMakeLists.txt` compiles all sources into the single `openocd` executable,
+with `jimtcl` and `libjaylink` built as static libraries from the pinned
+checkouts in `externals/`. The source lists live in
+`cmake/openocd-sources.cmake`, grouped by logical component:
 
 | Internal library | Responsibility |
 |---|---|
@@ -38,14 +40,16 @@ collects the internal libraries:
 | `librtos` / `librtt` | RTOS awareness and RTT support |
 | `libavr` | AVR catalog, USBASP, and embedded AVRDUDE backend sources |
 
-Optional libraries and adapter drivers are selected by `configure.ac`, then
-registered through compile-time driver tables such as `src/jtag/interfaces.c`
-and `src/target/target.c`.
+Adapter drivers are registered through compile-time driver tables such as
+`src/jtag/interfaces.c` and `src/target/target.c`. Feature availability is
+detected by CMake system checks (headers, libraries, functions) recorded in
+the generated `config.h` (`cmake/config.h.in`).
 
 ## Generated startup Tcl
 
-The build collects subsystem startup files through `STARTUP_TCL_SRCS` and
-converts them to `src/startup_tcl.inc`. `src/openocd.c` embeds this array and
+The build collects subsystem startup files and converts them to
+`startup_tcl.inc` via `cmake/bin2c.py` (the same mechanism the autotools
+build used). `src/openocd.c` embeds this array and
 passes it to `command_init()`. This gives every OpenOCD binary a minimal,
 version-matched bootstrap while keeping user board/target scripts external and
 overrideable.

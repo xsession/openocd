@@ -7,8 +7,8 @@ tools:
   cli: tools/svd/openocd_svd.py
   sources: tools/svd/sources.json
 docs:
-  - tools/svd/README.md
-  - svd/README.md
+  - tools/svd/readme.md
+  - svd/readme.md
 capabilities:
   - validate committed CMSIS-SVD files
   - inventory OpenOCD target configs against local SVD coverage
