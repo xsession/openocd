@@ -51,11 +51,11 @@ endif
 if JLINK
 DRIVERFILES += %D%/jlink.c
 if INTERNAL_LIBJAYLINK
-SUBDIRS += %D%/libjaylink
-DIST_SUBDIRS += %D%/libjaylink
+SUBDIRS += externals/libjaylink
+DIST_SUBDIRS += externals/libjaylink
 
-%C%_libocdjtagdrivers_la_LIBADD += %D%/libjaylink/libjaylink/libjaylink.la
-%C%_libocdjtagdrivers_la_CPPFLAGS += -I$(builddir)/%D%/libjaylink/libjaylink -I$(srcdir)/%D%/libjaylink
+%C%_libocdjtagdrivers_la_LIBADD += externals/libjaylink/libjaylink/libjaylink.la
+%C%_libocdjtagdrivers_la_CPPFLAGS += -I$(builddir)/externals/libjaylink/libjaylink -I$(srcdir)/externals/libjaylink
 endif
 endif
 

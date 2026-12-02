@@ -14,6 +14,7 @@ build-critical upstream paths are intentionally kept stable.
 |-- docker/               Dockerfiles, Compose/Bake files, scripts, and runtime data
 |-- docs/                 MkDocs documentation, C4 model, and design records
 |-- examples/             Ready-made OpenOCD usage and programming examples
+|-- externals/            Git submodules: jimtcl, libjaylink, cortex-debug, open_microchip_tools
 |-- gens/                 Ignored staging area for generated/source-drop imports
 |-- src/                  OpenOCD implementation
 |-- svd/                  Curated committed SVD files

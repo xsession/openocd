@@ -172,7 +172,7 @@ RUN chmod +x /usr/local/bin/prepare-openocd-source /usr/local/bin/patch-jimtcl-m
 RUN set -eux; \
     src="$(prepare-openocd-source /src/openocd)"; \
     cd "${src}"; \
-    patch-jimtcl-mingw-aio jimtcl; \
+    patch-jimtcl-mingw-aio externals/jimtcl; \
     sh ./bootstrap; \
     ./configure \
       --host="${TARGET}" \

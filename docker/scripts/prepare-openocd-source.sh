@@ -26,15 +26,15 @@ fetch_commit() {
     git -C "$destination" checkout -q --detach FETCH_HEAD
 }
 
-if [ ! -f "$src/jimtcl/autogen.sh" ]; then
+if [ ! -f "$src/externals/jimtcl/autogen.sh" ]; then
     echo "Fetching OpenOCD-pinned Jim Tcl commit $jimtcl_commit" >&2
-    fetch_commit https://github.com/msteveb/jimtcl.git "$jimtcl_commit" "$src/jimtcl"
+    fetch_commit https://github.com/msteveb/jimtcl.git "$jimtcl_commit" "$src/externals/jimtcl"
 fi
 
-if [ ! -f "$src/src/jtag/drivers/libjaylink/autogen.sh" ]; then
+if [ ! -f "$src/externals/libjaylink/autogen.sh" ]; then
     echo "Fetching OpenOCD-pinned libjaylink commit $libjaylink_commit" >&2
-    fetch_commit https://gitlab.zapb.de/libjaylink/libjaylink.git "$libjaylink_commit" "$src/src/jtag/drivers/libjaylink" || \
-    fetch_commit https://github.com/damienhackett-eaton/libjaylink.git "$libjaylink_commit" "$src/src/jtag/drivers/libjaylink"
+    fetch_commit https://gitlab.zapb.de/libjaylink/libjaylink.git "$libjaylink_commit" "$src/externals/libjaylink" || \
+    fetch_commit https://github.com/damienhackett-eaton/libjaylink.git "$libjaylink_commit" "$src/externals/libjaylink"
 fi
 
 find "$src" -type f \( \

@@ -2,7 +2,7 @@
 
 ## `./bootstrap: not found`
 
-Confirm the Docker context is the repository root and `.dockerignore` does not exclude `bootstrap`, `configure.ac`, `jimtcl`, or `src`.
+Confirm the Docker context is the repository root and `.dockerignore` does not exclude `bootstrap`, `configure.ac`, `externals/jimtcl`, or `src`.
 
 ```console
 $ docker buildx build --no-cache --progress=plain -f docker/Dockerfile.linux-package .

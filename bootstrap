@@ -52,9 +52,9 @@ else
     echo "Skipping submodule setup"
 fi
 
-if [ -x src/jtag/drivers/libjaylink/autogen.sh ]; then
+if [ -x externals/libjaylink/autogen.sh ]; then
     (
-    cd src/jtag/drivers/libjaylink
+    cd externals/libjaylink
     ./autogen.sh
     )
 fi

@@ -9,6 +9,9 @@
 
 noinst_LTLIBRARIES += %D%/libavr.la
 
+%C%_libavr_la_CPPFLAGS =
+%C%_libavr_la_LIBADD =
+
 if USE_LIBUSB1
 %C%_libavr_la_CPPFLAGS += $(LIBUSB1_CFLAGS)
 %C%_libavr_la_LIBADD += $(LIBUSB1_LIBS)

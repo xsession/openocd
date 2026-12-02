@@ -482,13 +482,13 @@ AS_IF([test "x$build_gw16012" = "xyes"], [
 ])
 
 AS_IF([test "x$use_internal_jimtcl" = "xyes"], [
-  AS_IF([test -f "$srcdir/jimtcl/configure"], [
+  AS_IF([test -f "$srcdir/externals/jimtcl/configure"], [
     AS_IF([test "x$use_internal_jimtcl_maintainer" = "xyes"], [
       jimtcl_config_options="--disable-install-jim --with-ext=json --minimal --disable-ssl --maintainer"
     ], [
       jimtcl_config_options="--disable-install-jim --with-ext=json --minimal --disable-ssl"
     ])
-    AX_CONFIG_SUBDIR_OPTION([jimtcl], [$jimtcl_config_options])
+    AX_CONFIG_SUBDIR_OPTION([externals/jimtcl], [$jimtcl_config_options])
   ], [
     AC_MSG_ERROR([jimtcl not found, run git submodule init and git submodule update.])
   ])
@@ -682,8 +682,8 @@ AM_CONDITIONAL([CMSIS_DAP_CORE],
 
 AS_IF([test "x$enable_jlink" != "xno"], [
   AS_IF([test "x$use_internal_libjaylink" = "xyes"], [
-    AS_IF([test -f "$srcdir/src/jtag/drivers/libjaylink/configure.ac"], [
-      AX_CONFIG_SUBDIR_OPTION([src/jtag/drivers/libjaylink],
+    AS_IF([test -f "$srcdir/externals/libjaylink/configure.ac"], [
+      AX_CONFIG_SUBDIR_OPTION([externals/libjaylink],
 		[--enable-subproject-build])
     ], [
       AC_MSG_ERROR([Internal libjaylink not found, run 'git submodule init' and 'git submodule update'.])

@@ -5,7 +5,7 @@ tree harder to build, package, or use from embedded-development workflows.
 
 ## 1. Keep upstream build-critical paths stable
 
-`src/`, `tcl/`, `contrib/`, `doc/`, `jimtcl/`, and the existing Autotools files
+`src/`, `tcl/`, `contrib/`, `doc/`, `externals/jimtcl/`, and the existing Autotools files
 are integration boundaries. Zephyr runners, package scripts, installed paths,
 and downstream users depend on them. Organize new project material around
 those paths instead of moving them for cosmetic reasons.

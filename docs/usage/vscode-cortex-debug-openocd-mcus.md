@@ -48,13 +48,13 @@ Examples:
 Then attach VS Code with one of the launch configurations from:
 
 ```text
-tools/vscode/cortex-debug/support/openocd-mcu-launch-examples.json
+externals/cortex-debug/support/openocd-mcu-launch-examples.json
 ```
 
 Optional server tasks are available here:
 
 ```text
-tools/vscode/cortex-debug/support/openocd-server-tasks.json
+externals/cortex-debug/support/openocd-server-tasks.json
 ```
 
 ## Multi-Core Rule

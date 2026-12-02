@@ -1,11 +1,11 @@
 [submodule "jimtcl"]
-	path = jimtcl
+	path = externals/jimtcl
 	url = https://github.com/msteveb/jimtcl.git
 [submodule "src/jtag/drivers/libjaylink"]
-	path = src/jtag/drivers/libjaylink
+	path = externals/libjaylink
 	url = https://gitlab.zapb.de/libjaylink/libjaylink.git
 [submodule "tools/vscode/cortex-debug"]
-	path = tools/vscode/cortex-debug
+	path = externals/cortex-debug
 	url = https://github.com/xsession/cortex-debug.git
 [submodule "externals/open_microchip_tools"]
 	path = externals/open_microchip_tools

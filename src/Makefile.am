@@ -15,7 +15,7 @@ bin_PROGRAMS += %D%/openocd
 %C%_openocd_LDADD += $(MINGWLDADD)
 
 if INTERNAL_JIMTCL
-%C%_openocd_LDADD += $(top_builddir)/jimtcl/libjim.a
+%C%_openocd_LDADD += $(top_builddir)/externals/jimtcl/libjim.a
 else
 if HAVE_JIMTCL_PKG_CONFIG
 %C%_openocd_LDADD += $(JIMTCL_LIBS)

@@ -52,7 +52,7 @@ mechanics**:
 | Boundary | Source of truth | Why it matters |
 |---|---|---|
 | Host protocol | `src/server/` | GDB Remote Serial Protocol, Telnet, Tcl, and event delivery stay independent of probe details. |
-| Command and scripting | `src/helper/command.c`, `src/helper/options.c`, `jimtcl/` | CLI options, Tcl commands, configuration files, and runtime extensions use one command context. |
+| Command and scripting | `src/helper/command.c`, `src/helper/options.c`, `externals/jimtcl/` | CLI options, Tcl commands, configuration files, and runtime extensions use one command context. |
 | Link and adapter | `src/jtag/`, `src/transport/` | JTAG, SWD, SWIM, DAP-direct, HLA, USB, TCP, GPIO, and vendor adapters are selected at runtime. |
 | Target semantics | `src/target/` | CPU registers, halt/resume, memory access, reset, breakpoints, SMP, RTOS, and debug architecture live above the physical link. |
 | Non-volatile programming | `src/flash/`, `src/programmer/`, `src/avr/` | On-chip flash, NAND, AVR programming, Microchip programming, and external programmer bridges reuse target/link services. |

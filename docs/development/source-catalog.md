@@ -11,7 +11,7 @@ Maintained source belongs in the categorized project tree below.
 | `tcl/` | Runtime OpenOCD scripts installed as package data: interfaces, targets, boards, programmers, and helpers. |
 | `udev/` | Linux USB permission rules for supported adapters and probes. |
 | `contrib/` | Upstream-style auxiliary utilities and examples. |
-| `jimtcl/` | Vendored Jim Tcl submodule/source used by OpenOCD builds. |
+| `externals/` | Git submodules: `jimtcl/` (vendored Jim Tcl), `libjaylink/` (J-Link support library), `cortex-debug/` (VS Code debug extension), and `open_microchip_tools/` (Microchip tooling). |
 
 ## Project feature tooling
 

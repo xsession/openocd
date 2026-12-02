@@ -97,7 +97,7 @@ The Docker packaging images normalize Autotools files to LF before running `boot
 
 ### Source archives without submodules
 
-If your OpenOCD checkout/archive does not contain `jimtcl/autogen.sh`, the Docker packaging build now fetches the missing Jim Tcl submodule automatically before running `bootstrap`. This is useful for ZIP exports or copied source trees that do not include Git submodules.
+If your OpenOCD checkout/archive does not contain `externals/jimtcl/autogen.sh`, the Docker packaging build now fetches the missing Jim Tcl submodule automatically before running `bootstrap`. This is useful for ZIP exports or copied source trees that do not include Git submodules.
 
 
 ### Windows checkout line endings

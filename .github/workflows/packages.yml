@@ -92,8 +92,8 @@ jobs:
             echo '| Item | Value |'
             echo '|---|---|'
             echo "| OpenOCD commit | \`${GITHUB_SHA}\` |"
-            echo "| Jim Tcl commit | \`$(git ls-tree HEAD jimtcl | awk '{print $3}')\` |"
-            echo "| libjaylink commit | \`$(git ls-tree HEAD src/jtag/drivers/libjaylink | awk '{print $3}')\` |"
+            echo "| Jim Tcl commit | \`$(git ls-tree HEAD externals/jimtcl | awk '{print $3}')\` |"
+            echo "| libjaylink commit | \`$(git ls-tree HEAD externals/libjaylink | awk '{print $3}')\` |"
             echo "| Runner images | ubuntu-24.04 (Linux/Windows cross), macos-13 (x86_64), macos-14 (arm64) |"
           } > release-notes.md
           cat release-notes.md

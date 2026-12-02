@@ -58,7 +58,7 @@ patch:
   @code
   mkdir build-scanbuild; cd build-scanbuild
   scan-build ../configure
-  scan-build make CFLAGS="-std=gnu99 -I. -I../../jimtcl"
+  scan-build make CFLAGS="-std=gnu99 -I. -I../../externals/jimtcl"
   @endcode
 
 - Runtime testing with sanitizers

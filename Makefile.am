@@ -8,7 +8,7 @@ AUTOMAKE_OPTIONS = foreign 1.14
 AM_DISTCHECK_CONFIGURE_FLAGS = --disable-install-jim
 
 # do not run Jim Tcl tests (esp. during distcheck)
-check-recursive: SUBDIRS := $(SUBDIRS:jimtcl=)
+check-recursive: SUBDIRS := $(SUBDIRS:externals/jimtcl=)
 
 nobase_dist_pkgdata_DATA = \
 	contrib/libdcc/dcc_stdio.c \
@@ -27,11 +27,11 @@ EXTRA_DIST =
 DISTCLEANFILES =
 
 if INTERNAL_JIMTCL
-SUBDIRS += jimtcl
-DIST_SUBDIRS += jimtcl
-EXTRA_DIST += jimtcl/configure.gnu
+SUBDIRS += externals/jimtcl
+DIST_SUBDIRS += externals/jimtcl
+EXTRA_DIST += externals/jimtcl/configure.gnu
 # jimtcl from 0.79 to 0.82 miss cleaning jsmn.o
-DISTCLEANFILES += jimtcl/jsmn/jsmn.o
+DISTCLEANFILES += externals/jimtcl/jsmn/jsmn.o
 endif
 
 SUBDIRS += testing
@@ -48,8 +48,8 @@ AM_CPPFLAGS = $(HOST_CPPFLAGS)\
 			  -DBINDIR=\"$(bindir)\"
 
 if INTERNAL_JIMTCL
-AM_CPPFLAGS += -I$(top_srcdir)/jimtcl \
-			   -I$(top_builddir)/jimtcl
+AM_CPPFLAGS += -I$(top_srcdir)/externals/jimtcl \
+			   -I$(top_builddir)/externals/jimtcl
 else
 AM_CPPFLAGS += $(JIMTCL_CFLAGS)
 endif
@@ -170,7 +170,7 @@ uninstall-hook:
 
 distclean-local:
 	rm -rf Doxyfile doxygen
-	-rm -f $(srcdir)/jimtcl/configure.gnu
+	-rm -f $(srcdir)/externals/jimtcl/configure.gnu
 
 DISTCLEANFILES += doxygen.log
 
