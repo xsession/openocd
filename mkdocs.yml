@@ -62,11 +62,11 @@ strict: true
 nav:
   - Home: index.md
   - Getting started:
-      - Overview: getting-started/overview.md
-      - Prerequisites: getting-started/prerequisites.md
-      - Quick start: getting-started/quickstart.md
-      - Windows notes: getting-started/windows.md
-      - macOS notes: getting-started/macos.md
+      - Overview: getting_started/overview.md
+      - Prerequisites: getting_started/prerequisites.md
+      - Quick start: getting_started/quickstart.md
+      - Windows notes: getting_started/windows.md
+      - macOS notes: getting_started/macos.md
   - Deployment:
       - Overview: deployment/index.md
       - Linux: deployment/linux.md
@@ -95,36 +95,36 @@ nav:
       - XDS100: usage/xds100.md
       - XDS110: usage/xds110.md
   - OpenOCD course:
-      - Course overview: openocd-course/readme.md
-      - Instructor guide: openocd-course/instructor_guide.md
-      - Syllabus: openocd-course/syllabus.md
-      - Lab index: openocd-course/lab_index.md
-      - Assessment rubric: openocd-course/assessment_rubric.md
+      - Course overview: openocd_course/readme.md
+      - Instructor guide: openocd_course/instructor_guide.md
+      - Syllabus: openocd_course/syllabus.md
+      - Lab index: openocd_course/lab_index.md
+      - Assessment rubric: openocd_course/assessment_rubric.md
       - Labs:
-          - 01 Environment and first run: openocd-course/labs/lab01_environment_and_first_run.md
-          - 02 Architecture map: openocd-course/labs/lab02_openocd_architecture_map.md
-          - 03 Tcl command basics: openocd-course/labs/lab03_tcl_command_basics.md
-          - 04 Interface, target, and board files: openocd-course/labs/lab04_interface_target_board_files.md
-          - 05 JTAG and SWD: openocd-course/labs/lab05_jtag_and_swd_concepts.md
-          - 06 Reset and adapter speed: openocd-course/labs/lab06_reset_and_adapter_speed.md
-          - 07 GDB server workflow: openocd-course/labs/lab07_gdb_server_workflow.md
-          - 08 Target state and memory: openocd-course/labs/lab08_target_state_and_memory.md
-          - 09 Flash driver concepts: openocd-course/labs/lab09_flash_driver_concepts.md
-          - 10 Safe flash workflow: openocd-course/labs/lab10_safe_flash_workflow.md
-          - 11 USB probe diagnostics: openocd-course/labs/lab11_usb_probe_and_driver_diagnostics.md
-          - 12 Windows package paths: openocd-course/labs/lab12_windows_package_and_script_paths.md
-          - 13 Writing interface configs: openocd-course/labs/lab13_writing_interface_configs.md
-          - 14 Writing target configs: openocd-course/labs/lab14_writing_target_configs.md
-          - 15 Writing board configs: openocd-course/labs/lab15_writing_board_configs.md
-          - 16 TI C2000 case study: openocd-course/labs/lab16_ti_c2000_xds100_case_study.md
-          - 17 XDS100 driver automation: openocd-course/labs/lab17_xds100_driver_binding_automation.md
-          - 18 AVRDUDE bridge: openocd-course/labs/lab18_avrdude_bridge_and_delegation.md
-          - 19 Vendor fork audit: openocd-course/labs/lab19_vendor_fork_audit.md
-          - 20 Support metadata: openocd-course/labs/lab20_zephyr_style_support_metadata.md
-          - 21 Build and regression: openocd-course/labs/lab21_build_and_regression_strategy.md
-          - 22 Backend triage: openocd-course/labs/lab22_backend_batch_triage.md
-          - 23 Documentation and releases: openocd-course/labs/lab23_documentation_and_release_notes.md
-          - 24 Capstone support package: openocd-course/labs/lab24_capstone_support_package.md
+          - 01 Environment and first run: openocd_course/labs/lab01_environment_and_first_run.md
+          - 02 Architecture map: openocd_course/labs/lab02_openocd_architecture_map.md
+          - 03 Tcl command basics: openocd_course/labs/lab03_tcl_command_basics.md
+          - 04 Interface, target, and board files: openocd_course/labs/lab04_interface_target_board_files.md
+          - 05 JTAG and SWD: openocd_course/labs/lab05_jtag_and_swd_concepts.md
+          - 06 Reset and adapter speed: openocd_course/labs/lab06_reset_and_adapter_speed.md
+          - 07 GDB server workflow: openocd_course/labs/lab07_gdb_server_workflow.md
+          - 08 Target state and memory: openocd_course/labs/lab08_target_state_and_memory.md
+          - 09 Flash driver concepts: openocd_course/labs/lab09_flash_driver_concepts.md
+          - 10 Safe flash workflow: openocd_course/labs/lab10_safe_flash_workflow.md
+          - 11 USB probe diagnostics: openocd_course/labs/lab11_usb_probe_and_driver_diagnostics.md
+          - 12 Windows package paths: openocd_course/labs/lab12_windows_package_and_script_paths.md
+          - 13 Writing interface configs: openocd_course/labs/lab13_writing_interface_configs.md
+          - 14 Writing target configs: openocd_course/labs/lab14_writing_target_configs.md
+          - 15 Writing board configs: openocd_course/labs/lab15_writing_board_configs.md
+          - 16 TI C2000 case study: openocd_course/labs/lab16_ti_c2000_xds100_case_study.md
+          - 17 XDS100 driver automation: openocd_course/labs/lab17_xds100_driver_binding_automation.md
+          - 18 AVRDUDE bridge: openocd_course/labs/lab18_avrdude_bridge_and_delegation.md
+          - 19 Vendor fork audit: openocd_course/labs/lab19_vendor_fork_audit.md
+          - 20 Support metadata: openocd_course/labs/lab20_zephyr_style_support_metadata.md
+          - 21 Build and regression: openocd_course/labs/lab21_build_and_regression_strategy.md
+          - 22 Backend triage: openocd_course/labs/lab22_backend_batch_triage.md
+          - 23 Documentation and releases: openocd_course/labs/lab23_documentation_and_release_notes.md
+          - 24 Capstone support package: openocd_course/labs/lab24_capstone_support_package.md
   - Reference:
       - Configure flags: reference/configure_flags.md
       - Output layout: reference/output_layout.md
@@ -174,3 +174,12 @@ nav:
           - Merge manifest: development/merge_manifest.md
           - Integration chat 2026-07-17: development/chat_record_2026_07_17.md
           - Integration chat 2026-07-21: development/chat_record_2026_07_21.md
+  - Project:
+      - Contributing: project/contributing.md
+      - Hacking: project/hacking.md
+      - Security: project/security.md
+      - Bugs: project/bugs.md
+      - Todo: project/todo.md
+      - Changelog: project/changelog.md
+      - Authors: project/authors.md
+      - CI issues and fixes: project/ci_issues_and_fixes.md
