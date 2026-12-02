@@ -1,11 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useOpenOcd } from '../state/OpenOcdContext';
 import { Card, Metric, OutputPanel, StatusPill } from './common';
 
 export function Overview() {
-  const { status, wsConnected, sendCommand, connectTcl, disconnectTcl, stopProcess, logs } = useOpenOcd();
+  const { status, wsConnected, sendCommand, connectTcl, disconnectTcl, stopProcess, logs, adapters, scanningAdapters, scanAdapters } = useOpenOcd();
   const [targetOutput, setTargetOutput] = useState('');
   const recent = logs.slice(-8).reverse();
+
+  useEffect(() => {
+    if (wsConnected && !adapters && !scanningAdapters) void scanAdapters().catch(() => undefined);
+  }, [adapters, scanAdapters, scanningAdapters, wsConnected]);
 
   async function refresh() {
     const poll = await sendCommand('poll');
@@ -35,6 +39,7 @@ export function Overview() {
         <Metric label="OpenOCD version" value={status.openOcdVersion ?? 'Unknown'} tone={status.openOcdVersion ? 'good' : 'default'} />
         <Metric label="Tcl endpoint" value={`${status.host}:${status.port}`} tone={status.connected ? 'good' : 'warn'} />
         <Metric label="Process PID" value={status.process.running ? status.process.pid ?? 'running' : 'not running'} tone={status.process.running ? 'good' : 'default'} />
+        <Metric label="Detected adapters" value={scanningAdapters ? 'scanning…' : adapters ? adapters.length : 'not scanned'} tone={adapters?.length ? 'good' : 'default'} />
         <Metric label="Logged events" value={logs.length} />
       </div>
 

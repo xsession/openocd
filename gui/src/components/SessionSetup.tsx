@@ -29,18 +29,23 @@ export function SessionSetup() {
     catalog,
     scanningConfigs,
     scanConfigs,
+    adapters,
+    scanningAdapters,
+    scanAdapters,
     wsConnected,
     status,
     launchProcess,
     stopProcess,
     connectTcl,
     disconnectTcl,
-    settings
+    settings,
+    addLog
   } = useOpenOcd();
 
   useEffect(() => {
     if (wsConnected && !catalog && !scanningConfigs) void scanConfigs().catch(() => undefined);
-  }, [catalog, scanConfigs, scanningConfigs, wsConnected]);
+    if (wsConnected && !adapters && !scanningAdapters) void scanAdapters().catch(() => undefined);
+  }, [adapters, catalog, scanAdapters, scanConfigs, scanningAdapters, scanningConfigs, wsConnected]);
 
   function update<K extends keyof SessionConfig>(key: K, value: SessionConfig[K]) {
     setSession({ ...session, [key]: value });
@@ -49,6 +54,14 @@ export function SessionSetup() {
   const args = buildOpenOcdArgs(session, catalog?.root);
   const commandPreview = quoteCommand([session.executable || 'openocd', ...args]);
   const canLaunch = wsConnected && !status.process.running && args.length > 0;
+
+  function applyDetectedConfig(adapterName: string, configPath: string) {
+    const next: SessionConfig = { ...session, mode: 'interface-target', interfaceCfg: configPath };
+    setSession(next);
+    const nextArgs = buildOpenOcdArgs(next, catalog?.root);
+    addLog('action', `Selected detected interface ${adapterName}; debug interface config set to ${configPath}`);
+    addLog('command', `PROCESS PREVIEW: ${quoteCommand([next.executable || 'openocd', ...nextArgs])}`);
+  }
 
   return (
     <div className="two-column-page">
@@ -104,6 +117,47 @@ export function SessionSetup() {
 
       <div className="stack">
         <Card
+          title="Detected programming interfaces"
+          subtitle="USB debug probes and JTAG/SWD adapters visible to this machine"
+          actions={<button onClick={() => void scanAdapters().catch(() => undefined)} disabled={!wsConnected || scanningAdapters}>{scanningAdapters ? 'Scanning…' : 'Scan adapters'}</button>}
+        >
+          {adapters === undefined && !scanningAdapters && <p className="muted">Adapter scan has not run yet.</p>}
+          {adapters?.length === 0 && !scanningAdapters && <p className="muted">No recognizable programming interface detected. Check USB power, drivers, and cable connections.</p>}
+          <div className="adapter-list">
+            {(adapters ?? []).map(adapter => (
+              <article className="adapter-item" key={adapter.id}>
+                <div className="adapter-head">
+                  <div>
+                    <strong>{adapter.name}</strong>
+                    <span>{adapter.description ?? adapter.manufacturer ?? 'USB debug adapter'}</span>
+                  </div>
+                  <em className={`confidence ${adapter.confidence}`}>{adapter.confidence}</em>
+                </div>
+                <div className="adapter-meta">
+                  {adapter.vendorId && adapter.productId && <span>USB {adapter.vendorId}:{adapter.productId}</span>}
+                  {adapter.serial && <span>SN {adapter.serial}</span>}
+                  {adapter.transport && <span>{adapter.transport}</span>}
+                  {adapter.driver && <span>driver {adapter.driver}</span>}
+                </div>
+                {adapter.notes.length > 0 && <p>{adapter.notes.join(' ')}</p>}
+                {adapter.childDevices.length > 1 && <small>USB interfaces: {adapter.childDevices.join(' · ')}</small>}
+                <div className="adapter-configs">
+                  {adapter.suggestedConfigs.map(config => (
+                    <button
+                      key={config}
+                      className={session.interfaceCfg === config ? 'primary' : 'secondary'}
+                      onClick={() => applyDetectedConfig(adapter.name, config)}
+                    >
+                      Use {config}
+                    </button>
+                  ))}
+                </div>
+              </article>
+            ))}
+          </div>
+        </Card>
+
+        <Card
           title="Configuration catalog"
           subtitle="Discovered from this repository's tcl directory"
           actions={<button onClick={() => void scanConfigs().catch(() => undefined)} disabled={!wsConnected || scanningConfigs}>{scanningConfigs ? 'Scanning…' : 'Rescan'}</button>}
@@ -128,6 +182,7 @@ export function SessionSetup() {
             )}
           </div>
           {!canLaunch && !status.process.running && <p className="muted">Select at least one configuration file or add an extra argument.</p>}
+          <small className="muted">Exact process and Tcl traffic is recorded in Logs as PROCESS TX and TCL TX entries.</small>
         </Card>
       </div>
     </div>

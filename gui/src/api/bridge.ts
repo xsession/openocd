@@ -1,4 +1,4 @@
-import type { BridgeStatus, ClientMessage, ConfigCatalog, ServerMessage } from '../../shared/protocol';
+import type { BridgeStatus, ClientMessage, ConfigCatalog, DetectedAdapter, ServerMessage } from '../../shared/protocol';
 
 type Listener = (payload: unknown) => void;
 
@@ -178,6 +178,15 @@ export class OpenOcdBridge {
     );
     if (!response.catalog) throw new Error(response.error ?? 'Configuration scan failed');
     return response.catalog;
+  }
+
+  async scanAdapters(timeoutMs = 15000): Promise<DetectedAdapter[]> {
+    const response = await this.request<Extract<ServerMessage, { type: 'adapters' }>>(
+      { type: 'scanAdapters', id: this.id() },
+      timeoutMs
+    );
+    if (!response.adapters) throw new Error(response.error ?? 'Adapter scan failed');
+    return response.adapters;
   }
 
   async readFile(path: string, timeoutMs = 10000): Promise<string> {

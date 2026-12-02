@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { OpenOcdBridge, type BridgeStatus } from '../api/bridge';
-import type { ConfigCatalog } from '../../shared/protocol';
+import type { ConfigCatalog, DetectedAdapter } from '../../shared/protocol';
 import { defaultSession, defaultSettings, type GuiSettings, type LogEntry, type LogKind, type SessionConfig } from '../types';
+import { quoteCommand } from '../utils/config';
 
 interface OpenOcdContextValue {
   bridge: OpenOcdBridge;
@@ -10,6 +11,8 @@ interface OpenOcdContextValue {
   logs: LogEntry[];
   catalog?: ConfigCatalog;
   scanningConfigs: boolean;
+  adapters?: DetectedAdapter[];
+  scanningAdapters: boolean;
   session: SessionConfig;
   settings: GuiSettings;
   setSession: (session: SessionConfig) => void;
@@ -21,6 +24,7 @@ interface OpenOcdContextValue {
   disconnectTcl: () => Promise<void>;
   sendCommand: (command: string) => Promise<string>;
   scanConfigs: () => Promise<ConfigCatalog>;
+  scanAdapters: () => Promise<DetectedAdapter[]>;
   launchProcess: (args: string[]) => void;
   stopProcess: () => void;
   readFile: (path: string) => Promise<string>;
@@ -60,6 +64,8 @@ export function OpenOcdProvider({ children }: { children: ReactNode }) {
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [catalog, setCatalog] = useState<ConfigCatalog>();
   const [scanningConfigs, setScanningConfigs] = useState(false);
+  const [adapters, setAdapters] = useState<DetectedAdapter[]>();
+  const [scanningAdapters, setScanningAdapters] = useState(false);
   const [sessionState, setSessionState] = useState<SessionConfig>(() => loadJson('openocd-studio-session', defaultSession));
   const [settingsState, setSettingsState] = useState<GuiSettings>(initialSettings);
   const logId = useRef(1);
@@ -142,6 +148,7 @@ export function OpenOcdProvider({ children }: { children: ReactNode }) {
   }, [addLog, bridge, settingsState.wsUrl]);
 
   const connectTcl = useCallback(async () => {
+    addLog('action', `BRIDGE TX: connect ${settingsState.host}:${settingsState.port}`);
     addLog('info', `Connecting to OpenOCD Tcl server at ${settingsState.host}:${settingsState.port}`);
     try {
       await bridge.connectTcl(settingsState.host, Number(settingsState.port));
@@ -152,6 +159,7 @@ export function OpenOcdProvider({ children }: { children: ReactNode }) {
   }, [addLog, bridge, settingsState.host, settingsState.port]);
 
   const disconnectTcl = useCallback(async () => {
+    addLog('action', 'BRIDGE TX: disconnect');
     await bridge.disconnectTcl();
     addLog('info', 'Disconnected from OpenOCD Tcl server');
   }, [addLog, bridge]);
@@ -159,10 +167,10 @@ export function OpenOcdProvider({ children }: { children: ReactNode }) {
   const sendCommand = useCallback(async (command: string) => {
     const trimmed = command.trim();
     if (!trimmed) return '';
-    addLog('command', trimmed);
+    addLog('command', `TCL TX: ${trimmed}`);
     try {
       const output = await bridge.command(trimmed, settingsState.commandTimeoutMs);
-      if (output.trim()) addLog('response', output.replace(/\r?\n$/, ''));
+      if (output.trim()) addLog('response', `TCL RX: ${output.replace(/\r?\n$/, '')}`);
       return output;
     } catch (error) {
       const text = error instanceof Error ? error.message : String(error);
@@ -183,6 +191,21 @@ export function OpenOcdProvider({ children }: { children: ReactNode }) {
     }
   }, [addLog, bridge]);
 
+  const scanAdapters = useCallback(async () => {
+    setScanningAdapters(true);
+    try {
+      const result = await bridge.scanAdapters(15000);
+      setAdapters(result);
+      addLog('info', `Detected ${result.length} possible programming/debug interface${result.length === 1 ? '' : 's'}`);
+      return result;
+    } catch (error) {
+      addLog('error', error instanceof Error ? error.message : String(error));
+      throw error;
+    } finally {
+      setScanningAdapters(false);
+    }
+  }, [addLog, bridge]);
+
   const launchProcess = useCallback((args: string[]) => {
     try {
       bridge.launch(sessionState.executable, args, sessionState.cwd);
@@ -190,7 +213,9 @@ export function OpenOcdProvider({ children }: { children: ReactNode }) {
       addLog('error', error instanceof Error ? error.message : String(error));
       return;
     }
-    addLog('info', `Launching ${sessionState.executable} ${args.join(' ')}`);
+    const exactProcessCommand = quoteCommand([sessionState.executable || 'openocd', ...args]);
+    addLog('action', `Launch requested in working directory ${sessionState.cwd || '.'}`);
+    addLog('command', `PROCESS TX: ${exactProcessCommand}`);
     if (sessionState.autoConnect) {
       void (async () => {
         for (let attempt = 0; attempt < 8; attempt++) {
@@ -208,6 +233,7 @@ export function OpenOcdProvider({ children }: { children: ReactNode }) {
   }, [addLog, bridge, sessionState.autoConnect, sessionState.cwd, sessionState.executable, settingsState.host, settingsState.port]);
 
   const stopProcess = useCallback(() => {
+    addLog('action', 'BRIDGE TX: stopProcess');
     bridge.stopProcess();
     addLog('info', 'Stopping OpenOCD process');
   }, [addLog, bridge]);
@@ -221,6 +247,8 @@ export function OpenOcdProvider({ children }: { children: ReactNode }) {
     logs,
     catalog,
     scanningConfigs,
+    adapters,
+    scanningAdapters,
     session: sessionState,
     settings: settingsState,
     setSession,
@@ -232,11 +260,13 @@ export function OpenOcdProvider({ children }: { children: ReactNode }) {
     disconnectTcl,
     sendCommand,
     scanConfigs,
+    scanAdapters,
     launchProcess,
     stopProcess,
     readFile
   }), [
     addLog,
+    adapters,
     bridge,
     catalog,
     connectTcl,
@@ -245,7 +275,9 @@ export function OpenOcdProvider({ children }: { children: ReactNode }) {
     logs,
     readFile,
     reconnectBridge,
+    scanAdapters,
     scanConfigs,
+    scanningAdapters,
     scanningConfigs,
     sendCommand,
     sessionState,

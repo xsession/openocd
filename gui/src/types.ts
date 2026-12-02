@@ -13,7 +13,7 @@ export type PageId =
   | 'logs'
   | 'settings';
 
-export type LogKind = 'command' | 'response' | 'stdout' | 'stderr' | 'event' | 'error' | 'info';
+export type LogKind = 'action' | 'command' | 'response' | 'stdout' | 'stderr' | 'event' | 'error' | 'info';
 
 export interface LogEntry {
   id: number;

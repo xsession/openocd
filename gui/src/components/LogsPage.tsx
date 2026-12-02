@@ -3,7 +3,7 @@ import { useOpenOcd } from '../state/OpenOcdContext';
 import type { LogKind } from '../types';
 import { Card, Field } from './common';
 
-const kinds: Array<LogKind | 'all'> = ['all', 'command', 'response', 'stdout', 'stderr', 'event', 'error', 'info'];
+const kinds: Array<LogKind | 'all'> = ['all', 'action', 'command', 'response', 'stdout', 'stderr', 'event', 'error', 'info'];
 
 export function LogsPage() {
   const { logs, clearLogs } = useOpenOcd();

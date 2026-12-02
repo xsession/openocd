@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { BridgeStatus, ClientMessage, ConfigCatalog, ConfigItem, ServerMessage } from '../shared/protocol';
+import { scanConnectedAdapters } from './adapters';
 
 const serverDir = path.dirname(fileURLToPath(import.meta.url));
 const guiRoot = path.resolve(serverDir, '..');
@@ -312,6 +313,15 @@ async function handleMessage(ws: WebSocket, raw: string): Promise<void> {
           send(ws, { type: 'configs', id: message.id, catalog });
         } catch (error) {
           send(ws, { type: 'configs', id: message.id, error: error instanceof Error ? error.message : String(error) });
+        }
+        break;
+      }
+      case 'scanAdapters': {
+        try {
+          const adapters = await scanConnectedAdapters();
+          send(ws, { type: 'adapters', id: message.id, adapters });
+        } catch (error) {
+          send(ws, { type: 'adapters', id: message.id, error: error instanceof Error ? error.message : String(error) });
         }
         break;
       }
