@@ -26,9 +26,8 @@ Build runner architecture
 ## GitHub Pages deployment
 
 The public documentation site is deployed by
-`.github/workflows/pages.yml`. It is deliberately separate from
-`.github/workflows/docs.yml`: the latter retains the downloadable HTML build
-artifact used for CI inspection, while the Pages workflow owns publication.
+`.github/workflows/pages.yml`, which validates the support matrix, builds the
+site with `--strict`, and publishes it to GitHub Pages.
 
 The Pages workflow runs when documentation inputs change on `master` or `main`,
 and it can also be started manually from the **Actions** tab. It performs the

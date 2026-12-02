@@ -59,18 +59,17 @@ overrideable.
 | Windows build | `docker/Dockerfile.windows-cross` | `/out/openocd-windows-x86_64.zip` and USB-driver helper payload. |
 | macOS build | `docker/scripts/build-macos-package.sh` | `artifacts/macos/*.tar.gz`. |
 | Runtime image | `docker/Dockerfile` | `/opt/openocd` image with `tini`, GDB, USB libraries, and script path. |
-| Documentation | `docker/Dockerfile.docs`, `.github/workflows/docs.yml` | MkDocs HTML artifact under `docs/_build/html`. |
+| Documentation | `docker/Dockerfile.docs`, `.github/workflows/pages.yml` | MkDocs HTML site published to GitHub Pages. |
 
 ## CI boundaries
 
-- `docs.yml` validates the generated support matrix and runs
-  `python3 -m mkdocs build --strict`.
-- `docker.yml` builds the runtime image for amd64 and arm64.
-- `packages.yml` exports Linux/Windows packages and builds macOS packages on
-  native runners.
+- `packages.yml` exports Linux/Windows packages, builds macOS packages on
+  native runners, and publishes a GitHub Release with all platform packages
+  attached when a `v*` tag is pushed.
+- `pages.yml` validates the generated support matrix, runs
+  `python3 -m mkdocs build --strict`, and deploys the site to GitHub Pages.
 - `microchip-programmers.yml` runs command-generation tests for the bridge
   integration.
-- `snapshot.yml` covers the source snapshot/cross-build path.
 
 Changes that affect `src/`, `tcl/`, `support/`, `docker/`, or the build files
 should update the relevant workflow path filters and the corresponding
