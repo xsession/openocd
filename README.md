@@ -116,8 +116,6 @@ debugging still requires a dsPIC-capable target backend and GDB server.
 - `src/` and `tcl/` contain the OpenOCD implementation and installed runtime
   scripts.
 - `examples/` contains copy-paste configurations and VS Code launch examples.
-- `samples/` contains legacy/upstream sample configurations retained for
-  compatibility; new curated examples belong in `examples/`.
 - `support/` contains curated hardware metadata and its validators.
 - `testing/` contains regression harnesses; `tools/` contains maintainer and
   vendor integration tooling.

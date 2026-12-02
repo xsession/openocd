@@ -10,11 +10,10 @@ build-critical upstream paths are intentionally kept stable.
 |-- .github/              CI workflows and contribution templates
 |-- artifacts/            Generated packages; ignored except for .gitkeep
 |-- contrib/              Upstream utilities and integration assets
-|-- doc/                  Upstream Texinfo and man-page reference
+|-- doc/                  Automake placeholder; the Texinfo manual lives in docs/doc/
 |-- docker/               Dockerfiles, Compose/Bake files, scripts, and runtime data
 |-- docs/                 MkDocs documentation, C4 model, and design records
 |-- examples/             Ready-made OpenOCD usage and programming examples
-|-- samples/              Legacy/upstream sample configurations retained for compatibility
 |-- gens/                 Ignored staging area for generated/source-drop imports
 |-- src/                  OpenOCD implementation
 |-- svd/                  Curated committed SVD files

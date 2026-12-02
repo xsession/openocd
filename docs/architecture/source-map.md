@@ -37,7 +37,7 @@ appropriate source of truth.
 | `tcl/fpga/`, `tcl/cpld/` | FPGA/CPLD programming configuration. |
 | `support/` | Curated metadata, catalogs, vendors, board/programmer records, and validation helpers. |
 | `svd/` | Committed debugger register descriptions; generator sources live under `tools/`. |
-| `examples/` and `samples/` | User-facing configurations and IDE integrations; keep examples runnable and clearly scoped. |
+| `examples/` | User-facing configurations and IDE integrations; keep examples runnable and clearly scoped. |
 | `udev/` and `contrib/` | Host permissions and upstream-style auxiliary integration assets. |
 
 ## Build and delivery map

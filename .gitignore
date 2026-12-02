@@ -146,3 +146,6 @@ docs/_build/
 
 # Generated multi-platform packages and local build staging
 /.build/
+
+# MPLABX IDE log artifacts
+MPLABXLog*.xml
