@@ -140,3 +140,9 @@ tools/ti/c2000_toolchain/extension/*.vsix
 build-native/
 mplabx-mdb-v6.25
 ccs-debugserver-20.4.0
+
+# Sphinx output
+docs/_build/
+
+# Generated multi-platform packages and local build staging
+/.build/
