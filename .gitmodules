@@ -9,4 +9,4 @@
 	url = https://github.com/xsession/cortex-debug.git
 [submodule "externals/open_microchip_tools"]
 	path = externals/open_microchip_tools
-	url = https://github.com/xsession/open_microchip_tools.git
+	url = ../open_microchip_tools.git
