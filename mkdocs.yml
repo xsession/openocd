@@ -79,6 +79,7 @@ nav:
   - Targets:
       - TI C2000 support: targets/ti_c2000_support.md
       - TI MSPM0C1103: targets/ti_mspm0c1103.md
+      - TI MSPM0C1104: targets/ti_mspm0c1104.md
       - TI TMS320 family: targets/ti_tms320_family_support.md
   - Programmers:
       - AVRDUDE bridge: programmers/avrdude.md

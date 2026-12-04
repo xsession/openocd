@@ -5,6 +5,7 @@ backend: ftdi
 transport: jtag
 runtime_files:
   interface: tcl/interface/ti/xds100v2.cfg
+  experimental_swd_interface: tcl/interface/ti/xds100v2-swd.cfg
   windows_helper: tools/ti/windows/openocd-xds100v2.ps1
 docs:
   - docs/programmers/ti_xds100.md
@@ -14,3 +15,4 @@ validation:
   real_probe_open: pending
 notes:
   - Bind WinUSB to the FTDI debug interface, usually MI_00.
+  - Experimental SWD requires external TDI/TDO-to-SWDIO resistor wiring.

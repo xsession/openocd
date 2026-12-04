@@ -33,6 +33,7 @@ the example files.
 | `ftdi-jtag.cfg` | A minimal FTDI-style JTAG setup. |
 | `stlink-stm32f4.cfg` | A simple ST-Link plus STM32F4 example. |
 | `program-xds100.cfg` | A reusable TI XDS100 wrapper for programming a selected target. |
+| `mspm0c1104-xds100v2.cfg` | Experimental MSPM0C1104 SWD through a rewired XDS100v2. |
 | `c2000/*.cfg` | TI C2000 examples using XDS100v2 or XDS100v3 probes. |
 | `vscode/f28m35x-cortex-debug/` | VS Code tasks and launch templates for F28M35x dual-core bring-up. |
 | `vscode/microchip-mdb-cortex-debug/` | VS Code attach template for the Microchip MDB GDB facade. |

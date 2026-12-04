@@ -35,6 +35,7 @@ protocol manual remains the upstream-compatible [Texinfo manual](reference/legac
 - [TMS320 family support](targets/ti_tms320_family_support.md)
 - [C2000 support](targets/ti_c2000_support.md)
 - [MSPM0C1103 support](targets/ti_mspm0c1103.md)
+- [MSPM0C1104 support](targets/ti_mspm0c1104.md)
 - [TI XDS100 programmer support](programmers/ti_xds100.md)
 - [TI debug adapter support](development/ti_debug_adapters.md)
 - [TI XDS110 usage](usage/xds110.md)
