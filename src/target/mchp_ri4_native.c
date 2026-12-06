@@ -854,9 +854,39 @@ static void ri4_u16_le(uint8_t *buf, uint16_t value)
 // Returns ERROR_OK if power was initialized or target is externally powered.
 static int ri4_init_power(struct mchp_ri4_native *session)
 {
-	// The PICkit4 firmware handles power through its own ICSP scripts, not raw bytecode.
-	// The reference Python implementation uses a different code path for power scripts.
-	// Skip raw power init - the target is likely externally powered.
+	/* Power script bytecodes from Microchip's Ri4PowerController (Java reference).
+	 * Sequence: LiveConnect → SelectPowerSource → ShutdownPower → InitPower → MaintainActive */
+	uint16_t vdd_mv = 5000; /* 5.0V target power */
+
+	/* [1] LiveConnect(true): param = 0x39, 0x01 */
+	static const uint8_t script_live_connect[] = { 0x39, 0x01 };
+	ri4_run_raw(session, script_live_connect, sizeof(script_live_connect), "LiveConnect", RI4_SCRIPT_NO_DATA);
+
+	/* [2] SelectPowerSource(from_tool=true): param = 0x46, 0x01, 0x00, 0x00, 0x00 */
+	static const uint8_t script_select_ps[] = { 0x46, 0x01, 0x00, 0x00, 0x00 };
+	ri4_run_raw(session, script_select_ps, sizeof(script_select_ps), "SelectPowerSource", RI4_SCRIPT_NO_DATA);
+
+	/* [3] ShutdownPower: param = 0x44 */
+	static const uint8_t script_shutdown[] = { 0x44 };
+	ri4_run_raw(session, script_shutdown, sizeof(script_shutdown), "ShutdownPower", RI4_SCRIPT_NO_DATA);
+
+	/* [4] InitPower(vdd, vpp_op=vdd, vpp_on=vdd):
+	 *     param = 0x40, then vdd_lo vdd_hi 0x00 0x00 (vdd),
+	 *           vpp_op_lo vpp_op_hi 0x00 0x00, vpp_on_lo vpp_on_hi 0x00 0x00,
+	 *           then 0x42 0x43 */
+	uint8_t script_init_power[16];
+	script_init_power[0] = 0x40;
+	ri4_u16_le(&script_init_power[1], vdd_mv);   /* bytes 1-4: VDD */
+	ri4_u16_le(&script_init_power[5], vdd_mv);   /* bytes 5-8: VPP operation */
+	ri4_u16_le(&script_init_power[9], vdd_mv);   /* bytes 9-12: VPP on */
+	script_init_power[13] = 0x42;
+	script_init_power[14] = 0x43;
+	ri4_run_raw(session, script_init_power, 15, "InitPower", RI4_SCRIPT_NO_DATA);
+
+	/* [5] MaintainActive(true): param = 0x00, 0x01 */
+	static const uint8_t script_maintain[] = { 0x00, 0x01 };
+	ri4_run_raw(session, script_maintain, sizeof(script_maintain), "MaintainActive", RI4_SCRIPT_NO_DATA);
+
 	return ERROR_OK;
 }
 

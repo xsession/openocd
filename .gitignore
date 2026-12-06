@@ -159,3 +159,4 @@ MPLABXLog*.xml
 /gui/.npm-cache/
 /gui/.tmp/
 site/
+/build/
