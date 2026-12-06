@@ -230,15 +230,33 @@ class MicrochipLocalIntegrationTests(unittest.TestCase):
         self.assertFalse((REPO_ROOT / "scripts/start-microchip-ri4-bridge.sh").exists())
 
     def test_ri4_target_and_flash_drivers_are_registered(self) -> None:
-        target_makefile = (REPO_ROOT / "src/target/Makefile.am").read_text(encoding="utf-8")
+        sources = (REPO_ROOT / "cmake/openocd-sources.cmake").read_text(encoding="utf-8")
         target_types = (REPO_ROOT / "src/target/target_type.h").read_text(encoding="utf-8")
-        flash_makefile = (REPO_ROOT / "src/flash/nor/Makefile.am").read_text(encoding="utf-8")
         flash_drivers = (REPO_ROOT / "src/flash/nor/drivers.c").read_text(encoding="utf-8")
-        self.assertIn("%D%/mchp_ri4_bridge.c", target_makefile)
-        self.assertIn("%D%/mchp_ri4_native.c", target_makefile)
+        self.assertIn("src/target/mchp_ri4_bridge.c", sources)
+        self.assertIn("src/target/mchp_ri4_native.c", sources)
         self.assertIn("mchp_ri4_bridge_target", target_types)
-        self.assertIn("%D%/mchp_ri4.c", flash_makefile)
+        self.assertIn("src/flash/nor/mchp_ri4.c", sources)
         self.assertIn("&mchp_ri4_flash", flash_drivers)
+
+    def test_ri4_probe_power_is_opt_in(self) -> None:
+        target = (REPO_ROOT / "tcl/target/mchp-ri4.cfg").read_text(encoding="utf-8")
+        native = (REPO_ROOT / "src/target/mchp_ri4_native.c").read_text(encoding="utf-8")
+        bridge = (REPO_ROOT / "src/target/mchp_ri4_bridge.c").read_text(encoding="utf-8")
+        self.assertIn("set MCHP_RI4_VDD external", target)
+        self.assertIn("-vdd $MCHP_RI4_VDD", target)
+        self.assertIn('"-vdd"', bridge)
+        self.assertIn("ri4_init_power(session, config->vdd_mv)", native)
+        self.assertNotIn("vdd_mv = 5000", native)
+
+    def test_cmake_configure_templates_are_present(self) -> None:
+        for name, marker in (
+            ("config.h.in", "#cmakedefine HAVE_ELF64"),
+            ("jimautoconf.h.in", "#define jim_ext_namespace 1"),
+            ("jaylink-config.h.in", "#cmakedefine HAVE_LIBUSB"),
+        ):
+            text = (REPO_ROOT / "cmake" / name).read_text(encoding="utf-8")
+            self.assertIn(marker, text, name)
 
     def test_generated_dspic_svds_are_present(self) -> None:
         svd_dir = REPO_ROOT / "svd" / "microchip"

@@ -37,6 +37,7 @@ struct mchp_ri4_bridge {
 	char *script_suffix;
 	char *serial_number;
 	unsigned int pc_bytes;
+	unsigned int vdd_mv;
 	struct mchp_ri4_native *native;
 	struct mchp_ri4_native_caps caps;
 	struct reg_cache *core_cache;
@@ -96,6 +97,7 @@ static int mchp_ri4_start_session(struct mchp_ri4_bridge *bridge)
 		.scripts_path = bridge->scripts_path,
 		.tool_scripts_path = bridge->tool_scripts_path,
 		.script_suffix = bridge->script_suffix,
+		.vdd_mv = bridge->vdd_mv,
 	};
 	int result = mchp_ri4_native_open(&bridge->native, &config);
 	if (result == ERROR_OK)
@@ -491,6 +493,11 @@ COMMAND_HANDLER(mchp_ri4_handle_configure)
 			if (mchp_ri4_parse_u32(value, &number) != ERROR_OK || !number || number > 4)
 				return ERROR_COMMAND_ARGUMENT_INVALID;
 			bridge->pc_bytes = number;
+		} else if (strcmp(option, "-vdd") == 0) {
+			if (mchp_ri4_native_parse_vdd(value, &bridge->vdd_mv) != ERROR_OK) {
+				command_print(CMD, "-vdd must be external or a voltage up to 6.0");
+				return ERROR_COMMAND_ARGUMENT_INVALID;
+			}
 		} else {
 			command_print(CMD, "unknown mchp_ri4 configure option: %s", option);
 			return ERROR_COMMAND_ARGUMENT_INVALID;
@@ -637,7 +644,7 @@ static const struct command_registration mchp_ri4_exec_command_handlers[] = {
 		.help = "configure a native Microchip RI4 target",
 		.usage = "target [-tool pk4|icd4] [-vid id] [-pid id] [-family name] "
 			"-processor name -scripts path [-tool-scripts path] [-script-suffix suffix] "
-			"[-serial serial] [-pc-bytes 1..4]",
+			"[-serial serial] [-pc-bytes 1..4] [-vdd external|volts]",
 	},
 	{
 		.name = "capabilities",
@@ -675,6 +682,7 @@ static const struct command_registration mchp_ri4_command_handlers[] = {
 		.name = "mchp_ri4",
 		.mode = COMMAND_ANY,
 		.help = "native Microchip PICkit 4 / ICD 4 RI4 commands",
+		.usage = "",
 		.chain = mchp_ri4_exec_command_handlers,
 	},
 	COMMAND_REGISTRATION_DONE

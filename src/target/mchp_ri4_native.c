@@ -848,45 +848,69 @@ static void ri4_u16_le(uint8_t *buf, uint16_t value)
 	buf[3] = 0;
 }
 
-// Initialize target power. Based on the reference Ri4PowerController.power_target()
-// implementation. The PICkit4 firmware needs these raw power scripts to power the
-// target before any ICSP communication (GetPC, EraseChip, etc.) will work.
-// Returns ERROR_OK if power was initialized or target is externally powered.
-static int ri4_init_power(struct mchp_ri4_native *session)
+// Supply target power from the probe, following the reference
+// Ri4PowerController.power_target(from_tool=True, maintain_active=True):
+// LiveConnect -> SelectPowerSource -> ShutdownPower -> InitPower -> MaintainActive.
+// vdd_mv == 0 means the target is externally powered and nothing is sent.
+// Low-voltage programming: InitPower gets the same value for VDD, VPP-operation
+// and VPP-on, as the Python reference does.
+static int ri4_init_power(struct mchp_ri4_native *session, unsigned int vdd_mv)
 {
-	/* Power script bytecodes from Microchip's Ri4PowerController (Java reference).
-	 * Sequence: LiveConnect → SelectPowerSource → ShutdownPower → InitPower → MaintainActive */
-	uint16_t vdd_mv = 5000; /* 5.0V target power */
+	if (!vdd_mv) {
+		LOG_DEBUG("mchp_ri4: target externally powered, probe power left off");
+		return ERROR_OK;
+	}
+	if (vdd_mv > MCHP_RI4_VDD_MAX_MV) {
+		LOG_ERROR("mchp_ri4: requested VDD %u mV is above %u mV", vdd_mv, MCHP_RI4_VDD_MAX_MV);
+		return ERROR_FAIL;
+	}
 
-	/* [1] LiveConnect(true): param = 0x39, 0x01 */
 	static const uint8_t script_live_connect[] = { 0x39, 0x01 };
-	ri4_run_raw(session, script_live_connect, sizeof(script_live_connect), "LiveConnect", RI4_SCRIPT_NO_DATA);
-
-	/* [2] SelectPowerSource(from_tool=true): param = 0x46, 0x01, 0x00, 0x00, 0x00 */
 	static const uint8_t script_select_ps[] = { 0x46, 0x01, 0x00, 0x00, 0x00 };
-	ri4_run_raw(session, script_select_ps, sizeof(script_select_ps), "SelectPowerSource", RI4_SCRIPT_NO_DATA);
-
-	/* [3] ShutdownPower: param = 0x44 */
 	static const uint8_t script_shutdown[] = { 0x44 };
-	ri4_run_raw(session, script_shutdown, sizeof(script_shutdown), "ShutdownPower", RI4_SCRIPT_NO_DATA);
-
-	/* [4] InitPower(vdd, vpp_op=vdd, vpp_on=vdd):
-	 *     param = 0x40, then vdd_lo vdd_hi 0x00 0x00 (vdd),
-	 *           vpp_op_lo vpp_op_hi 0x00 0x00, vpp_on_lo vpp_on_hi 0x00 0x00,
-	 *           then 0x42 0x43 */
-	uint8_t script_init_power[16];
+	static const uint8_t script_maintain[] = { 0x00, 0x01 };
+	uint8_t script_init_power[15];
 	script_init_power[0] = 0x40;
-	ri4_u16_le(&script_init_power[1], vdd_mv);   /* bytes 1-4: VDD */
-	ri4_u16_le(&script_init_power[5], vdd_mv);   /* bytes 5-8: VPP operation */
-	ri4_u16_le(&script_init_power[9], vdd_mv);   /* bytes 9-12: VPP on */
+	ri4_u16_le(&script_init_power[1], vdd_mv);	/* VDD */
+	ri4_u16_le(&script_init_power[5], vdd_mv);	/* VPP operation */
+	ri4_u16_le(&script_init_power[9], vdd_mv);	/* VPP on */
 	script_init_power[13] = 0x42;
 	script_init_power[14] = 0x43;
-	ri4_run_raw(session, script_init_power, 15, "InitPower", RI4_SCRIPT_NO_DATA);
 
-	/* [5] MaintainActive(true): param = 0x00, 0x01 */
-	static const uint8_t script_maintain[] = { 0x00, 0x01 };
-	ri4_run_raw(session, script_maintain, sizeof(script_maintain), "MaintainActive", RI4_SCRIPT_NO_DATA);
+	const struct {
+		const uint8_t *data;
+		size_t length;
+		const char *name;
+	} steps[] = {
+		{ script_live_connect, sizeof(script_live_connect), "LiveConnect" },
+		{ script_select_ps, sizeof(script_select_ps), "SelectPowerSource" },
+		{ script_shutdown, sizeof(script_shutdown), "ShutdownPower" },
+		{ script_init_power, sizeof(script_init_power), "InitPower" },
+		{ script_maintain, sizeof(script_maintain), "MaintainActive" },
+	};
+	for (size_t i = 0; i < ARRAY_SIZE(steps); i++) {
+		int result = ri4_run_raw(session, steps[i].data, steps[i].length,
+			steps[i].name, RI4_SCRIPT_NO_DATA);
+		if (result != ERROR_OK)
+			return result;
+	}
+	LOG_INFO("mchp_ri4: probe supplies target VDD %u.%03u V", vdd_mv / 1000, vdd_mv % 1000);
+	return ERROR_OK;
+}
 
+int mchp_ri4_native_parse_vdd(const char *text, unsigned int *vdd_mv)
+{
+	if (!text || !*text || strcasecmp(text, "external") == 0) {
+		*vdd_mv = 0;
+		return ERROR_OK;
+	}
+	char *end = NULL;
+	errno = 0;
+	double volts = strtod(text, &end);
+	if (errno || end == text || *end || volts <= 0.0 ||
+			volts > MCHP_RI4_VDD_MAX_MV / 1000.0)
+		return ERROR_COMMAND_ARGUMENT_INVALID;
+	*vdd_mv = (unsigned int)(volts * 1000.0 + 0.5);
 	return ERROR_OK;
 }
 
@@ -1109,12 +1133,13 @@ int mchp_ri4_native_open(struct mchp_ri4_native **session_out,
 	LOG_INFO("mchp_ri4: native USB session opened for %s (%04x:%04x)",
 		config->processor, config->vid, config->pid);
 
-	// Initialize target power before any ICSP communication.
-	// The PICkit4 firmware needs these power scripts to power the target
-	// before GetPC, EraseChip, etc. can communicate over ICSP.
-	// Reference: Ri4PowerController.power_target()
-	// We don't fail if power init doesn't work - the target may be externally powered.
-	ri4_init_power(session);
+	// Supply target power before any ICSP communication when requested.
+	result = ri4_init_power(session, config->vdd_mv);
+	if (result != ERROR_OK) {
+		LOG_ERROR("mchp_ri4: could not switch on probe target power");
+		mchp_ri4_native_close(session);
+		return result;
+	}
 
 	*session_out = session;
 	return ERROR_OK;

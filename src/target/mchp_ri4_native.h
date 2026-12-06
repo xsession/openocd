@@ -18,7 +18,11 @@ struct mchp_ri4_native_config {
 	const char *scripts_path;
 	const char *tool_scripts_path;
 	const char *script_suffix;
+	/* Target VDD supplied by the probe in millivolts; 0 = externally powered */
+	unsigned int vdd_mv;
 };
+
+#define MCHP_RI4_VDD_MAX_MV 6000U
 
 struct mchp_ri4_native_caps {
 	bool erase;
@@ -33,6 +37,7 @@ struct mchp_ri4_native_caps {
 
 int mchp_ri4_native_open(struct mchp_ri4_native **session,
 	const struct mchp_ri4_native_config *config);
+int mchp_ri4_native_parse_vdd(const char *text, unsigned int *vdd_mv);
 int mchp_ri4_native_probe_usb(uint16_t vid, uint16_t pid, const char *serial);
 void mchp_ri4_native_close(struct mchp_ri4_native *session);
 void mchp_ri4_native_get_caps(struct mchp_ri4_native *session,

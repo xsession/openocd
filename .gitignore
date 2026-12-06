@@ -16,6 +16,8 @@ __pycache__/
 *.lo
 *.la
 *.in
+# CMake configure_file() templates are sources, not autotools output
+!/cmake/*.h.in
 
 # coverage files (gcov)
 *.gcda

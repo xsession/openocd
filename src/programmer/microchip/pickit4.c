@@ -28,6 +28,7 @@ struct pickit4_options {
 	const char *tool_scripts_path;
 	const char *script_suffix;
 	unsigned int erase_mode;
+	unsigned int vdd_mv;
 };
 
 static void pickit4_init_options(struct pickit4_options *options)
@@ -78,6 +79,10 @@ static int pickit4_parse_options(unsigned int argc, const char **argv,
 			options->tool_scripts_path = value;
 		} else if (strcmp(name, "suffix") == 0) {
 			options->script_suffix = value;
+		} else if (strcmp(name, "vdd") == 0) {
+			int retval = mchp_ri4_native_parse_vdd(value, &options->vdd_mv);
+			if (retval != ERROR_OK)
+				return retval;
 		} else if (strcmp(name, "erase_mode") == 0) {
 			int retval = parse_uint(value, &options->erase_mode);
 			if (retval != ERROR_OK)
@@ -116,6 +121,7 @@ static int pickit4_open_session(struct mchp_ri4_native **session,
 		.scripts_path = options->scripts_path,
 		.tool_scripts_path = options->tool_scripts_path,
 		.script_suffix = options->script_suffix,
+		.vdd_mv = options->vdd_mv,
 	};
 
 	return mchp_ri4_native_open(session, &config);
@@ -234,7 +240,7 @@ static const struct command_registration pickit4_command_handlers[] = {
 		.help = "load RI4 scripts, open PICkit 4 and report supported native operations",
 		.usage = "processor <name> scripts <path> [family <name>] "
 			"[tool_scripts <path>] [suffix <suffix>] [vid <vid>] [pid <pid>] "
-			"[serial <serial>]",
+			"[serial <serial>] [vdd external|<volts>]",
 	},
 	{
 		.name = "erase",
@@ -243,7 +249,7 @@ static const struct command_registration pickit4_command_handlers[] = {
 		.help = "erase a Microchip target through native PICkit 4 RI4 scripts",
 		.usage = "processor <name> scripts <path> [family <name>] "
 			"[tool_scripts <path>] [suffix <suffix>] [erase_mode <mode>] "
-			"[vid <vid>] [pid <pid>] [serial <serial>]",
+			"[vid <vid>] [pid <pid>] [serial <serial>] [vdd external|<volts>]",
 	},
 	COMMAND_REGISTRATION_DONE
 };

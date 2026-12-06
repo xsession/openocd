@@ -266,7 +266,8 @@ target_include_directories(jim PUBLIC ${JIMTCL_DIR} ${JIMTCL_GEN})
 if(NOT WIN32)
     target_link_libraries(jim PUBLIC m dl)
 endif()
-target_compile_definitions(jim PRIVATE HAVE_CONFIG_H jim_ext_namespace jim_ext_package jim_ext_aio)
+# jimtcl expects GNU extensions (strptime, execvpe, ptsname); autosetup passes this too.
+target_compile_definitions(jim PRIVATE HAVE_CONFIG_H _GNU_SOURCE)
 
 # ---------------------------------------------------------------------------
 # libjaylink static library
