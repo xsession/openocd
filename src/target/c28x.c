@@ -527,28 +527,31 @@ static int c28x_scan_read_command(struct target *target, uint8_t opcode,
 	/* Hardware-validated protocol (F28M35x, XDS100v2):
 	 * - Every scan of the same SYS_ACC_R opcode reissues the read when the
 	 *   memory unit accepts it, so one read command leaves a trailing
-	 *   in-flight read behind.  That stale result surfaces in the first
-	 *   captures of the NEXT read operation.
-	 * - A memory-unit result can only be captured while IR still holds a
-	 *   SYS_ACC_R class opcode (scanning BYPASS reverts capture to SSR),
-	 *   so readback must reuse the read opcode itself.  This is harmless:
-	 *   all scans in one operation are the identical idempotent read.
-	 * - Foreign (stale) data is guaranteed to surface within three scans
-	 *   of the previous operation.  Discard all memory-word captures in
-	 *   that drain window; any DTYPE=001 capture afterwards is necessarily
-	 *   this operation's data.  CFAIL in MSR just means the scan-in command
-	 *   was rejected while the unit was busy; it is not fatal.
+	 *   in-flight read behind whose result surfaces during the NEXT read
+	 *   operation.
+	 * - The memory unit processes commands FIFO, so at most one foreign
+	 *   (stale, different-address) result can ever be pending, and it is
+	 *   always the FIRST memory-word capture of the new operation.
+	 * - Since every scan reissues the identical idempotent read, correct
+	 *   data keeps reappearing.  Therefore: discard the first DTYPE=001
+	 *   capture unconditionally (foreign or not) and accept the second;
+	 *   it is guaranteed to be this operation's data.  CFAIL only means
+	 *   the scan-in command was rejected while the unit was busy.
 	 */
-	for (unsigned int attempt = 0; attempt < 12; attempt++) {
-		if (attempt == 6)
+	bool first_word_consumed = false;
+	for (unsigned int attempt = 0; attempt < 16; attempt++) {
+		if (attempt == 8)
 			c28x_scan_force_jxsm_ready(target);
 		retval = c28x_irscan_payload_ex(target, opcode, address,
 				&value, &msr);
 		if (retval != ERROR_OK)
 			return retval;
-		if (attempt >= 3 && ((msr >> 3) & 0x7) == 1) {
-			*data = value;
-			return ERROR_OK;
+		if (((msr >> 3) & 0x7) == 1) {
+			if (first_word_consumed) {
+				*data = value;
+				return ERROR_OK;
+			}
+			first_word_consumed = true;
 		}
 	}
 
