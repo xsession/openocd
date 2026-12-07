@@ -12,6 +12,7 @@
 #include "image.h"
 #include "mchp_ri4_bridge.h"
 #include "mchp_ri4_native.h"
+#include "mchp_ri4_dspic30.h"
 
 #include <helper/binarybuffer.h>
 #include <helper/command.h>
@@ -38,15 +39,22 @@ struct mchp_ri4_bridge {
 	char *serial_number;
 	unsigned int pc_bytes;
 	unsigned int vdd_mv;
+	unsigned int vpp_mv;
 	struct mchp_ri4_native *native;
 	struct mchp_ri4_native_caps caps;
 	struct reg_cache *core_cache;
 	struct reg *pc_reg;
 	uint8_t *pc_value;
+	/* dsPIC30F: debug executive and the full core register set */
+	char *debug_exec;
+	struct mchp_ri4_dspic30 *dspic;
+	struct reg *dspic_regs;
+	uint8_t *dspic_values;
 };
 
 struct mchp_ri4_reg {
 	struct target *target;
+	unsigned int number;
 };
 
 static struct reg_feature mchp_ri4_reg_feature = {
@@ -84,6 +92,12 @@ static int mchp_ri4_parse_u32(const char *text, uint32_t *value)
 	return ERROR_OK;
 }
 
+static bool mchp_ri4_is_dspic30(const struct mchp_ri4_bridge *bridge)
+{
+	return strcasecmp(bridge->family, "dsPIC30F") == 0 ||
+		strncasecmp(bridge->processor, "dsPIC30F", 8) == 0;
+}
+
 static int mchp_ri4_start_session(struct mchp_ri4_bridge *bridge)
 {
 	if (bridge->native)
@@ -98,16 +112,229 @@ static int mchp_ri4_start_session(struct mchp_ri4_bridge *bridge)
 		.tool_scripts_path = bridge->tool_scripts_path,
 		.script_suffix = bridge->script_suffix,
 		.vdd_mv = bridge->vdd_mv,
+		.vpp_mv = bridge->vpp_mv,
 	};
 	int result = mchp_ri4_native_open(&bridge->native, &config);
 	if (result == ERROR_OK)
 		mchp_ri4_native_get_caps(bridge->native, &bridge->caps);
+	if (result == ERROR_OK && mchp_ri4_is_dspic30(bridge))
+		result = dspic30_create(&bridge->dspic, bridge->native, bridge->debug_exec);
 	return result;
+}
+
+/* ---- dsPIC30F through the debug executive ---- */
+
+static struct breakpoint *mchp_ri4_dspic30_soft_bp_at(struct target *target, uint32_t pc)
+{
+	target_addr_t address = DSPIC30_PROGRAM_BASE + 2U * pc;
+	for (struct breakpoint *bp = target->breakpoints; bp; bp = bp->next)
+		if (bp->is_set && bp->type == BKPT_SOFT && bp->address == address)
+			return bp;
+	return NULL;
+}
+
+/* The target stopped by itself: a BREAK leaves the PC one word past it. */
+static int mchp_ri4_dspic30_stopped(struct target *target)
+{
+	struct mchp_ri4_bridge *bridge = target_to_mchp_ri4(target);
+	target->state = TARGET_HALTED;
+	target->debug_reason = DBG_REASON_DBGRQ;
+	register_cache_invalidate(bridge->core_cache);
+	uint32_t pc = 0;
+	int result = dspic30_get_pc(bridge->dspic, &pc);
+	if (result == ERROR_OK && pc >= 2 && mchp_ri4_dspic30_soft_bp_at(target, pc - 2)) {
+		result = dspic30_set_pc(bridge->dspic, pc - 2);
+		target->debug_reason = DBG_REASON_BREAKPOINT;
+	}
+	target_call_event_callbacks(target, TARGET_EVENT_HALTED);
+	return result;
+}
+
+static int mchp_ri4_dspic30_poll(struct target *target)
+{
+	struct mchp_ri4_bridge *bridge = target_to_mchp_ri4(target);
+	if (target->state != TARGET_RUNNING)
+		return ERROR_OK;
+	bool halted = false;
+	int result = dspic30_is_halted(bridge->dspic, &halted);
+	if (result != ERROR_OK || !halted)
+		return result;
+	return mchp_ri4_dspic30_stopped(target);
+}
+
+static int mchp_ri4_dspic30_bp_write(struct mchp_ri4_bridge *bridge,
+	struct breakpoint *bp, bool insert)
+{
+	uint32_t pc = (bp->address - DSPIC30_PROGRAM_BASE) / 2;
+	if (!insert)
+		return dspic30_write_word(bridge->dspic, pc, buf_get_u32(bp->orig_instr, 0, 24));
+	uint32_t word = 0;
+	int result = dspic30_read_word(bridge->dspic, pc, &word);
+	if (result != ERROR_OK)
+		return result;
+	buf_set_u32(bp->orig_instr, 0, 32, word);
+	return dspic30_write_word(bridge->dspic, pc, DSPIC30_BREAK_INSN);
+}
+
+static int mchp_ri4_dspic30_add_breakpoint(struct target *target, struct breakpoint *bp)
+{
+	struct mchp_ri4_bridge *bridge = target_to_mchp_ri4(target);
+	if (target->state != TARGET_HALTED)
+		return ERROR_TARGET_NOT_HALTED;
+	if (bp->type != BKPT_SOFT) {
+		LOG_WARNING("mchp_ri4: dsPIC30F hardware breakpoints are not supported, use software ones");
+		return ERROR_TARGET_RESOURCE_NOT_AVAILABLE;
+	}
+	if (bp->address < DSPIC30_PROGRAM_BASE || (bp->address - DSPIC30_PROGRAM_BASE) % 4 ||
+			bp->length < 4)
+		return ERROR_TARGET_RESOURCE_NOT_AVAILABLE;
+	int result = mchp_ri4_dspic30_bp_write(bridge, bp, true);
+	if (result == ERROR_OK)
+		bp->is_set = true;
+	return result;
+}
+
+static int mchp_ri4_dspic30_remove_breakpoint(struct target *target, struct breakpoint *bp)
+{
+	struct mchp_ri4_bridge *bridge = target_to_mchp_ri4(target);
+	if (target->state != TARGET_HALTED)
+		return ERROR_TARGET_NOT_HALTED;
+	int result = mchp_ri4_dspic30_bp_write(bridge, bp, false);
+	if (result == ERROR_OK)
+		bp->is_set = false;
+	return result;
+}
+
+static int mchp_ri4_dspic30_resume(struct target *target, bool current,
+	target_addr_t address, bool handle_breakpoints, bool step)
+{
+	struct mchp_ri4_bridge *bridge = target_to_mchp_ri4(target);
+	if (target->state != TARGET_HALTED)
+		return ERROR_TARGET_NOT_HALTED;
+	uint32_t pc = 0;
+	int result;
+	if (!current) {
+		if (address < DSPIC30_PROGRAM_BASE || address > UINT32_MAX)
+			return ERROR_COMMAND_ARGUMENT_INVALID;
+		pc = (address - DSPIC30_PROGRAM_BASE) / 2;
+		result = dspic30_set_pc(bridge->dspic, pc);
+	} else {
+		result = dspic30_get_pc(bridge->dspic, &pc);
+	}
+	if (result != ERROR_OK)
+		return result;
+	register_cache_invalidate(bridge->core_cache);
+
+	/* step off a breakpoint at the PC with the original instruction */
+	struct breakpoint *bp = handle_breakpoints ?
+		mchp_ri4_dspic30_soft_bp_at(target, pc) : NULL;
+	if (bp) {
+		result = mchp_ri4_dspic30_bp_write(bridge, bp, false);
+		if (result == ERROR_OK)
+			result = dspic30_step(bridge->dspic);
+		int insert = mchp_ri4_dspic30_bp_write(bridge, bp, true);
+		if (result == ERROR_OK)
+			result = insert;
+		if (result != ERROR_OK)
+			return result;
+	}
+	if (step) {
+		if (!bp)
+			result = dspic30_step(bridge->dspic);
+		if (result == ERROR_OK) {
+			target->state = TARGET_HALTED;
+			target->debug_reason = DBG_REASON_SINGLESTEP;
+			target_call_event_callbacks(target, TARGET_EVENT_HALTED);
+		}
+		return result;
+	}
+	result = dspic30_run(bridge->dspic);
+	if (result == ERROR_OK) {
+		target->state = TARGET_RUNNING;
+		target->debug_reason = DBG_REASON_NOTHALTED;
+		target_call_event_callbacks(target, TARGET_EVENT_RESUMED);
+	}
+	return result;
+}
+
+static int mchp_ri4_dspic30_reg_get(struct reg *reg)
+{
+	struct mchp_ri4_reg *arch_reg = reg->arch_info;
+	struct target *target = arch_reg->target;
+	struct mchp_ri4_bridge *bridge = target_to_mchp_ri4(target);
+	if (target->state != TARGET_HALTED)
+		return ERROR_TARGET_NOT_HALTED;
+	uint32_t values[DSPIC30_NUM_REGS];
+	int result = dspic30_read_regs(bridge->dspic, values);
+	if (result != ERROR_OK)
+		return result;
+	for (unsigned int i = 0; i < DSPIC30_NUM_REGS; i++) {
+		struct reg *r = &bridge->dspic_regs[i];
+		buf_set_u32(r->value, 0, r->size, values[i]);
+		r->valid = true;
+		r->dirty = false;
+	}
+	return ERROR_OK;
+}
+
+static int mchp_ri4_dspic30_reg_set(struct reg *reg, uint8_t *buffer)
+{
+	struct mchp_ri4_reg *arch_reg = reg->arch_info;
+	struct target *target = arch_reg->target;
+	struct mchp_ri4_bridge *bridge = target_to_mchp_ri4(target);
+	if (target->state != TARGET_HALTED)
+		return ERROR_TARGET_NOT_HALTED;
+	int result = dspic30_write_reg(bridge->dspic, arch_reg->number,
+		buf_get_u32(buffer, 0, reg->size));
+	/* PC and ISAPC alias each other, and the DE save area may have moved */
+	register_cache_invalidate(bridge->core_cache);
+	return result;
+}
+
+static const struct reg_arch_type mchp_ri4_dspic30_reg_type = {
+	.get = mchp_ri4_dspic30_reg_get,
+	.set = mchp_ri4_dspic30_reg_set,
+};
+
+static int mchp_ri4_dspic30_build_reg_cache(struct target *target)
+{
+	struct mchp_ri4_bridge *bridge = target_to_mchp_ri4(target);
+	bridge->core_cache = calloc(1, sizeof(*bridge->core_cache));
+	bridge->dspic_regs = calloc(DSPIC30_NUM_REGS, sizeof(*bridge->dspic_regs));
+	bridge->dspic_values = calloc(DSPIC30_NUM_REGS, 4);
+	if (!bridge->core_cache || !bridge->dspic_regs || !bridge->dspic_values)
+		return ERROR_FAIL;
+	for (unsigned int i = 0; i < DSPIC30_NUM_REGS; i++) {
+		struct mchp_ri4_reg *arch_reg = calloc(1, sizeof(*arch_reg));
+		if (!arch_reg)
+			return ERROR_FAIL;
+		arch_reg->target = target;
+		arch_reg->number = i;
+		struct reg *r = &bridge->dspic_regs[i];
+		r->name = dspic30_reg_name(i);
+		r->number = i;
+		r->feature = &mchp_ri4_reg_feature;
+		r->value = bridge->dspic_values + 4 * i;
+		r->exist = true;
+		r->size = dspic30_reg_bits(i);
+		r->group = "general";
+		r->arch_info = arch_reg;
+		r->type = &mchp_ri4_dspic30_reg_type;
+	}
+	bridge->pc_reg = &bridge->dspic_regs[DSPIC30_PC];
+	bridge->pc_value = bridge->pc_reg->value;
+	bridge->core_cache->name = "dsPIC30F registers";
+	bridge->core_cache->reg_list = bridge->dspic_regs;
+	bridge->core_cache->num_regs = DSPIC30_NUM_REGS;
+	target->reg_cache = bridge->core_cache;
+	return ERROR_OK;
 }
 
 static int mchp_ri4_poll(struct target *target)
 {
 	struct mchp_ri4_bridge *bridge = target_to_mchp_ri4(target);
+	if (bridge->dspic)
+		return mchp_ri4_dspic30_poll(target);
 	if (!bridge->native || !bridge->caps.poll)
 		return ERROR_TARGET_RESOURCE_NOT_AVAILABLE;
 	bool halted = false;
@@ -132,10 +359,12 @@ static int mchp_ri4_halt(struct target *target)
 	struct mchp_ri4_bridge *bridge = target_to_mchp_ri4(target);
 	if (target->state == TARGET_HALTED)
 		return ERROR_OK;
-	int result = mchp_ri4_native_halt(bridge->native);
+	int result = bridge->dspic ? dspic30_halt(bridge->dspic) :
+		mchp_ri4_native_halt(bridge->native);
 	if (result == ERROR_OK) {
 		target->state = TARGET_HALTED;
 		target->debug_reason = DBG_REASON_DBGRQ;
+		register_cache_invalidate(bridge->core_cache);
 		target_call_event_callbacks(target, TARGET_EVENT_HALTED);
 	}
 	return result;
@@ -144,8 +373,10 @@ static int mchp_ri4_halt(struct target *target)
 static int mchp_ri4_resume(struct target *target, bool current,
 	target_addr_t address, bool handle_breakpoints, bool debug_execution)
 {
-	(void)handle_breakpoints;
 	(void)debug_execution;
+	if (target_to_mchp_ri4(target)->dspic)
+		return mchp_ri4_dspic30_resume(target, current, address, handle_breakpoints, false);
+	(void)handle_breakpoints;
 	if (!current) {
 		if (address > UINT32_MAX)
 			return ERROR_COMMAND_ARGUMENT_INVALID;
@@ -167,6 +398,8 @@ static int mchp_ri4_resume(struct target *target, bool current,
 static int mchp_ri4_step(struct target *target, bool current,
 	target_addr_t address, bool handle_breakpoints)
 {
+	if (target_to_mchp_ri4(target)->dspic)
+		return mchp_ri4_dspic30_resume(target, current, address, handle_breakpoints, true);
 	(void)handle_breakpoints;
 	if (!current) {
 		if (address > UINT32_MAX)
@@ -189,6 +422,15 @@ static int mchp_ri4_step(struct target *target, bool current,
 static int mchp_ri4_assert_reset(struct target *target)
 {
 	struct mchp_ri4_bridge *bridge = target_to_mchp_ri4(target);
+	if (bridge->dspic) {
+		/* EnterDebugMode resets the device into the debug executive, halted. */
+		int result = mchp_ri4_native_script(bridge->native, "EnterDebugMode", NULL, 0);
+		if (result == ERROR_OK) {
+			target->state = TARGET_RESET;
+			register_cache_invalidate(bridge->core_cache);
+		}
+		return result;
+	}
 	int result = mchp_ri4_native_reset(bridge->native);
 	if (result == ERROR_OK) {
 		target->state = TARGET_RESET;
@@ -199,6 +441,15 @@ static int mchp_ri4_assert_reset(struct target *target)
 
 static int mchp_ri4_deassert_reset(struct target *target)
 {
+	if (target_to_mchp_ri4(target)->dspic) {
+		target->state = TARGET_HALTED;
+		target->debug_reason = DBG_REASON_DBGRQ;
+		if (target->reset_halt) {
+			target_call_event_callbacks(target, TARGET_EVENT_HALTED);
+			return ERROR_OK;
+		}
+		return mchp_ri4_resume(target, true, 0, false, false);
+	}
 	return target->reset_halt ? mchp_ri4_halt(target) :
 		mchp_ri4_resume(target, true, 0, false, false);
 }
@@ -293,6 +544,16 @@ static int mchp_ri4_get_gdb_reg_list(struct target *target,
 {
 	(void)reg_class;
 	struct mchp_ri4_bridge *bridge = target_to_mchp_ri4(target);
+	if (bridge->dspic_regs) {
+		struct reg **regs = malloc(DSPIC30_NUM_REGS * sizeof(*regs));
+		if (!regs)
+			return ERROR_FAIL;
+		for (unsigned int i = 0; i < DSPIC30_NUM_REGS; i++)
+			regs[i] = &bridge->dspic_regs[i];
+		*reg_list = regs;
+		*reg_list_size = DSPIC30_NUM_REGS;
+		return ERROR_OK;
+	}
 	struct reg **list = malloc(sizeof(*list));
 	if (!list)
 		return ERROR_FAIL;
@@ -313,10 +574,12 @@ static int mchp_ri4_read_memory(struct target *target, target_addr_t address,
 	uint32_t size, uint32_t count, uint8_t *buffer)
 {
 	struct mchp_ri4_bridge *bridge = target_to_mchp_ri4(target);
-	if (!bridge->caps.memory_read)
-		return ERROR_TARGET_RESOURCE_NOT_AVAILABLE;
 	if (!size || count > UINT32_MAX / size || address > UINT32_MAX)
 		return ERROR_COMMAND_ARGUMENT_INVALID;
+	if (bridge->dspic)
+		return dspic30_read(bridge->dspic, address, buffer, size * count);
+	if (!bridge->caps.memory_read)
+		return ERROR_TARGET_RESOURCE_NOT_AVAILABLE;
 	return mchp_ri4_native_read(bridge->native, address, buffer, size * count);
 }
 
@@ -324,16 +587,20 @@ static int mchp_ri4_write_memory(struct target *target, target_addr_t address,
 	uint32_t size, uint32_t count, const uint8_t *buffer)
 {
 	struct mchp_ri4_bridge *bridge = target_to_mchp_ri4(target);
-	if (!bridge->caps.memory_write)
-		return ERROR_TARGET_RESOURCE_NOT_AVAILABLE;
 	if (!size || count > UINT32_MAX / size || address > UINT32_MAX)
 		return ERROR_COMMAND_ARGUMENT_INVALID;
+	if (bridge->dspic)
+		return dspic30_write(bridge->dspic, address, buffer, size * count);
+	if (!bridge->caps.memory_write)
+		return ERROR_TARGET_RESOURCE_NOT_AVAILABLE;
 	return mchp_ri4_native_write(bridge->native, address, buffer, size * count);
 }
 
 static int mchp_ri4_add_breakpoint(struct target *target, struct breakpoint *breakpoint)
 {
 	struct mchp_ri4_bridge *bridge = target_to_mchp_ri4(target);
+	if (bridge->dspic)
+		return mchp_ri4_dspic30_add_breakpoint(target, breakpoint);
 	if (!bridge->caps.breakpoints || breakpoint->type != BKPT_HARD ||
 			breakpoint->address > UINT32_MAX)
 		return ERROR_TARGET_RESOURCE_NOT_AVAILABLE;
@@ -348,6 +615,8 @@ static int mchp_ri4_remove_breakpoint(struct target *target, struct breakpoint *
 {
 	if (!breakpoint->is_set)
 		return ERROR_OK;
+	if (target_to_mchp_ri4(target)->dspic)
+		return mchp_ri4_dspic30_remove_breakpoint(target, breakpoint);
 	int result = mchp_ri4_native_clear_point(target_to_mchp_ri4(target)->native,
 		breakpoint->number);
 	if (result == ERROR_OK)
@@ -358,7 +627,7 @@ static int mchp_ri4_remove_breakpoint(struct target *target, struct breakpoint *
 static int mchp_ri4_add_watchpoint(struct target *target, struct watchpoint *watchpoint)
 {
 	struct mchp_ri4_bridge *bridge = target_to_mchp_ri4(target);
-	if (!bridge->caps.watchpoints || watchpoint->address > UINT32_MAX)
+	if (bridge->dspic || !bridge->caps.watchpoints || watchpoint->address > UINT32_MAX)
 		return ERROR_TARGET_RESOURCE_NOT_AVAILABLE;
 	unsigned int access = watchpoint->rw == WPT_READ ? 1U :
 		watchpoint->rw == WPT_WRITE ? 2U : 3U;
@@ -409,6 +678,8 @@ static int mchp_ri4_target_create(struct target *target)
 static int mchp_ri4_init_target(struct command_context *cmd_ctx, struct target *target)
 {
 	(void)cmd_ctx;
+	if (mchp_ri4_is_dspic30(target_to_mchp_ri4(target)))
+		return mchp_ri4_dspic30_build_reg_cache(target);
 	return mchp_ri4_build_reg_cache(target);
 }
 
@@ -418,6 +689,15 @@ static int mchp_ri4_examine(struct target *target)
 	int result = mchp_ri4_start_session(bridge);
 	if (result != ERROR_OK)
 		return result;
+	if (bridge->dspic) {
+		result = dspic30_attach(bridge->dspic);
+		if (result != ERROR_OK)
+			return result;
+		target->state = TARGET_HALTED;
+		target->debug_reason = DBG_REASON_DBGRQ;
+		register_cache_invalidate(bridge->core_cache);
+		return ERROR_OK;
+	}
 	if (!bridge->caps.debug) {
 		LOG_ERROR("mchp_ri4: selected catalog does not expose complete debug controls");
 		return ERROR_TARGET_RESOURCE_NOT_AVAILABLE;
@@ -435,7 +715,17 @@ static void mchp_ri4_deinit_target(struct target *target)
 	struct mchp_ri4_bridge *bridge = target_to_mchp_ri4(target);
 	if (!bridge)
 		return;
+	dspic30_free(bridge->dspic);
 	mchp_ri4_native_close(bridge->native);
+	if (bridge->dspic_regs) {
+		for (unsigned int i = 0; i < DSPIC30_NUM_REGS; i++)
+			free(bridge->dspic_regs[i].arch_info);
+		free(bridge->dspic_regs);
+		free(bridge->dspic_values);
+		bridge->pc_reg = NULL;
+		bridge->pc_value = NULL;
+	}
+	free(bridge->debug_exec);
 	if (bridge->pc_reg)
 		free(bridge->pc_reg->arch_info);
 	free(bridge->pc_value);
@@ -489,6 +779,8 @@ COMMAND_HANDLER(mchp_ri4_handle_configure)
 			mchp_ri4_replace_string(&bridge->script_suffix, value);
 		else if (strcmp(option, "-serial") == 0)
 			mchp_ri4_replace_string(&bridge->serial_number, value);
+		else if (strcmp(option, "-debug-exec") == 0)
+			mchp_ri4_replace_string(&bridge->debug_exec, value);
 		else if (strcmp(option, "-pc-bytes") == 0) {
 			if (mchp_ri4_parse_u32(value, &number) != ERROR_OK || !number || number > 4)
 				return ERROR_COMMAND_ARGUMENT_INVALID;
@@ -498,6 +790,20 @@ COMMAND_HANDLER(mchp_ri4_handle_configure)
 				command_print(CMD, "-vdd must be external or a voltage up to 6.0");
 				return ERROR_COMMAND_ARGUMENT_INVALID;
 			}
+		} else if (strcmp(option, "-vpp") == 0) {
+			/* "" or "vdd": low-voltage entry; else volts on MCLR */
+			unsigned int mv = 0;
+			if (*value && strcasecmp(value, "vdd") != 0) {
+				char *end = NULL;
+				double volts = strtod(value, &end);
+				if (end == value || *end || volts <= 0.0 ||
+						volts > MCHP_RI4_VPP_MAX_MV / 1000.0) {
+					command_print(CMD, "-vpp must be vdd or a voltage up to 13.25");
+					return ERROR_COMMAND_ARGUMENT_INVALID;
+				}
+				mv = (unsigned int)(volts * 1000.0 + 0.5);
+			}
+			bridge->vpp_mv = mv;
 		} else {
 			command_print(CMD, "unknown mchp_ri4 configure option: %s", option);
 			return ERROR_COMMAND_ARGUMENT_INVALID;
@@ -555,6 +861,25 @@ static int mchp_ri4_image(struct target *target, const char *path,
 	int result = image_open(&image, path, NULL);
 	if (result != ERROR_OK)
 		return result;
+	if (bridge->dspic) {
+		if (program) {
+			result = dspic30_program_image(bridge->dspic, &image, verify);
+			/* programming left debug mode: start the executive again */
+			if (result == ERROR_OK)
+				result = dspic30_attach(bridge->dspic);
+			if (result == ERROR_OK) {
+				target->state = TARGET_HALTED;
+				target->debug_reason = DBG_REASON_DBGRQ;
+				register_cache_invalidate(bridge->core_cache);
+				target_call_event_callbacks(target, TARGET_EVENT_HALTED);
+			}
+		} else {
+			LOG_ERROR("mchp_ri4: verify alone is not supported for dsPIC30F; use program ... verify");
+			result = ERROR_COMMAND_ARGUMENT_INVALID;
+		}
+		image_close(&image);
+		return result;
+	}
 
 	if (program) {
 		/* Enter programming mode ONCE for the entire session, matching IPECMD.
@@ -636,7 +961,56 @@ COMMAND_HANDLER(mchp_ri4_handle_verify)
 	return mchp_ri4_image(target, CMD_ARGV[1], false, true);
 }
 
+COMMAND_HANDLER(mchp_ri4_handle_script)
+{
+	/* target name [upload length] [param ...]: run one catalog script and
+	 * print its status data, or the uploaded bytes */
+	if (CMD_ARGC < 2)
+		return ERROR_COMMAND_SYNTAX_ERROR;
+	struct target *target = get_target(CMD_ARGV[0]);
+	if (!mchp_ri4_bridge_is_target(target))
+		return ERROR_COMMAND_ARGUMENT_INVALID;
+	struct mchp_ri4_bridge *bridge = target_to_mchp_ri4(target);
+	if (!bridge->native)
+		return ERROR_TARGET_NOT_EXAMINED;
+	unsigned int first = 2;
+	uint32_t upload = 0;
+	if (CMD_ARGC >= 4 && strcmp(CMD_ARGV[2], "upload") == 0) {
+		COMMAND_PARSE_NUMBER(u32, CMD_ARGV[3], upload);
+		first = 4;
+	}
+	uint32_t params[8];
+	size_t count = 0;
+	for (unsigned int i = first; i < CMD_ARGC; i++) {
+		if (count == ARRAY_SIZE(params))
+			return ERROR_COMMAND_ARGUMENT_INVALID;
+		COMMAND_PARSE_NUMBER(u32, CMD_ARGV[i], params[count++]);
+	}
+	uint8_t *data = calloc(1, MAX(upload, 512U));
+	if (!data)
+		return ERROR_FAIL;
+	size_t length = upload;
+	int result = upload ?
+		mchp_ri4_native_script_upload(bridge->native, CMD_ARGV[1], params, count, data, upload) :
+		mchp_ri4_native_script_reply(bridge->native, CMD_ARGV[1], params, count, data, 512, &length);
+	if (result == ERROR_OK) {
+		command_print_sameline(CMD, "%s:", CMD_ARGV[1]);
+		for (size_t i = 0; i < length; i++)
+			command_print_sameline(CMD, " %02x", data[i]);
+		command_print(CMD, " ");
+	}
+	free(data);
+	return result;
+}
+
 static const struct command_registration mchp_ri4_exec_command_handlers[] = {
+	{
+		.name = "script",
+		.handler = mchp_ri4_handle_script,
+		.mode = COMMAND_EXEC,
+		.help = "run one script of the catalog and print its result or upload data",
+		.usage = "target name [upload length] [param ...]",
+	},
 	{
 		.name = "configure",
 		.handler = mchp_ri4_handle_configure,
@@ -644,7 +1018,7 @@ static const struct command_registration mchp_ri4_exec_command_handlers[] = {
 		.help = "configure a native Microchip RI4 target",
 		.usage = "target [-tool pk4|icd4] [-vid id] [-pid id] [-family name] "
 			"-processor name -scripts path [-tool-scripts path] [-script-suffix suffix] "
-			"[-serial serial] [-pc-bytes 1..4] [-vdd external|volts]",
+			"[-serial serial] [-pc-bytes 1..4] [-vdd external|volts] [-vpp vdd|volts] [-debug-exec hex]",
 	},
 	{
 		.name = "capabilities",
@@ -688,8 +1062,29 @@ static const struct command_registration mchp_ri4_command_handlers[] = {
 	COMMAND_REGISTRATION_DONE
 };
 
+static const char *mchp_ri4_get_gdb_arch(const struct target *target)
+{
+	const struct mchp_ri4_bridge *bridge = target->arch_info;
+	return bridge && mchp_ri4_is_dspic30(bridge) ? "pic30" : NULL;
+}
+
+static int mchp_ri4_arch_state(struct target *target)
+{
+	struct mchp_ri4_bridge *bridge = target_to_mchp_ri4(target);
+	uint32_t pc = 0;
+	if (bridge->dspic && dspic30_get_pc(bridge->dspic, &pc) == ERROR_OK) {
+		LOG_USER("target halted due to %s, pc: 0x%08" PRIx32 " (PC 0x%06" PRIx32 ")",
+			debug_reason_name(target), DSPIC30_PROGRAM_BASE + 2 * pc, pc);
+		return ERROR_OK;
+	}
+	LOG_USER("target halted due to %s", debug_reason_name(target));
+	return ERROR_OK;
+}
+
 struct target_type mchp_ri4_bridge_target = {
 	.name = MCHP_RI4_TARGET_NAME,
+	.arch_state = mchp_ri4_arch_state,
+	.get_gdb_arch = mchp_ri4_get_gdb_arch,
 	.commands = mchp_ri4_command_handlers,
 	.poll = mchp_ri4_poll,
 	.halt = mchp_ri4_halt,

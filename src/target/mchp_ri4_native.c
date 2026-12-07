@@ -32,6 +32,7 @@
 #define RI4_DATA_IN 0x83
 #define RI4_INTERFACE 0
 #define RI4_HEADER_SIZE 16U
+#define RI4_DRAIN_TIMEOUT 200	/* ms */
 #define RI4_REPLY_SIZE 1024U
 #define RI4_FAST_TIMEOUT 30000U
 #define RI4_DATA_TIMEOUT 60000U
@@ -56,6 +57,9 @@ struct ri4_script {
 };
 
 struct mchp_ri4_native {
+	unsigned int vdd_mv;	/* probe power, restored after a nuclear reset */
+	unsigned int vpp_mv;
+	bool restoring_power;	/* no nested recovery while restoring it */
 #ifdef HAVE_LIBUSB1
 	libusb_context *usb_context;
 	libusb_device_handle *usb;
@@ -466,7 +470,9 @@ static size_t ri4_make_header(uint8_t *buffer, uint32_t type,
 	const uint8_t *payload, size_t payload_length, uint32_t transfer_length)
 {
 	ri4_put_u32(buffer, type);
-	ri4_put_u32(buffer + 4, 0xFFFFFFFF);  /* job_number - reference uses 0xFFFFFFFF */
+	/* job number 0; 0xffffffff marks test mode (ICD4CommsUsb.createHeader), in
+	 * which the probe acknowledges scripts but returns no results */
+	ri4_put_u32(buffer + 4, 0);
 	ri4_put_u32(buffer + 8, RI4_HEADER_SIZE + payload_length);
 	ri4_put_u32(buffer + 12, transfer_length);
 	if (payload_length)
@@ -488,7 +494,7 @@ static int ri4_check_reply(const uint8_t *reply, size_t length, bool ack)
 	uint32_t status = ri4_get_u32(reply + RI4_HEADER_SIZE);
 	if (status) {
 		LOG_ERROR("mchp_ri4: RI4 script engine returned status 0x%08" PRIx32, status);
-		return ERROR_FAIL;
+		return ERROR_TARGET_FAILURE;	/* the probe answered: no recovery needed */
 	}
 	return ERROR_OK;
 }
@@ -576,10 +582,13 @@ static int ri4_usb_reconnect(struct mchp_ri4_native *session)
 #endif
 }
 
+static int ri4_init_power(struct mchp_ri4_native *session, unsigned int vdd_mv,
+	unsigned int vpp_mv);
+
 static void ri4_recover(struct mchp_ri4_native *session, uint32_t flush)
 {
 #ifdef HAVE_LIBUSB1
-	if (!session || !session->usb)
+	if (!session || !session->usb || session->restoring_power)
 		return;
 
 	// The PICkit4 firmware is stuck (e.g. waiting for target data that never
@@ -689,6 +698,14 @@ static void ri4_recover(struct mchp_ri4_native *session, uint32_t flush)
 		&ntransferred, 3000);
 
 	LOG_INFO("mchp_ri4: recovered from stuck state via nuclear reset");
+	/* the reset drops target power and leaves programming mode */
+	session->in_programming = false;
+	if (session->vdd_mv && !session->restoring_power) {
+		session->restoring_power = true;
+		if (ri4_init_power(session, session->vdd_mv, session->vpp_mv) != ERROR_OK)
+			LOG_ERROR("mchp_ri4: target power not restored after the reset");
+		session->restoring_power = false;
+	}
 #else
 	(void)session;
 	(void)flush;
@@ -716,7 +733,8 @@ static int ri4_transfer(struct mchp_ri4_native *session, uint32_t type,
 	}
 	result = ri4_check_reply(reply, reply_length, type != RI4_SCRIPT_NO_DATA);
 	if (result != ERROR_OK) {
-		ri4_recover(session, 0);
+		if (result != ERROR_TARGET_FAILURE)
+			ri4_recover(session, 0);
 		return result;
 	}
 	if (type == RI4_SCRIPT_NO_DATA)
@@ -738,7 +756,7 @@ static int ri4_transfer(struct mchp_ri4_native *session, uint32_t type,
 	result = ri4_side_command(session, done, sizeof(done), reply, &reply_length, RI4_FAST_TIMEOUT);
 	if (result == ERROR_OK)
 		result = ri4_check_reply(reply, reply_length, false);
-	if (result != ERROR_OK)
+	if (result != ERROR_OK && result != ERROR_TARGET_FAILURE)
 		ri4_recover(session, 0);
 	return result;
 }
@@ -770,6 +788,85 @@ static int ri4_run(struct mchp_ri4_native *session, const char *name,
 #endif
 	free(payload);
 	return result;
+}
+
+/* Run a script without a data phase and return its result payload: the
+ * reply is header, status (u32), payload length (u32), payload. GetPC,
+ * GetHaltStatus and GetVersionDE answer this way. */
+static int ri4_raw_reply(struct mchp_ri4_native *session, const char *name,
+	const uint8_t *script_data, size_t script_length,
+	const uint32_t *params, size_t param_count, uint8_t *out, size_t out_size,
+	size_t *out_length)
+{
+	*out_length = 0;
+	LOG_DEBUG("mchp_ri4: executing script '%s' (reply)", name);
+	if (param_count > (SIZE_MAX - 8U - script_length) / 4U)
+		return ERROR_FAIL;
+	size_t payload_length = 8U + param_count * 4U + script_length;
+	uint8_t *payload = malloc(payload_length);
+	if (!payload)
+		return ERROR_FAIL;
+	ri4_put_u32(payload, (uint32_t)(param_count * 4U));
+	ri4_put_u32(payload + 4, (uint32_t)script_length);
+	for (size_t i = 0; i < param_count; i++)
+		ri4_put_u32(payload + 8U + i * 4U, params[i]);
+	memcpy(payload + 8U + param_count * 4U, script_data, script_length);
+#ifdef HAVE_LIBUSB1
+	uint8_t *request = malloc(RI4_HEADER_SIZE + payload_length);
+	uint8_t reply[RI4_REPLY_SIZE];
+	if (!request) {
+		free(payload);
+		return ERROR_FAIL;
+	}
+	size_t request_length = ri4_make_header(request, RI4_SCRIPT_NO_DATA, payload,
+		payload_length, 0);
+	free(payload);
+	size_t reply_length = 0;
+	int result = ri4_side_command(session, request, request_length, reply,
+		&reply_length, RI4_FAST_TIMEOUT);
+	free(request);
+	if (result == ERROR_OK)
+		result = ri4_check_reply(reply, reply_length, false);
+	if (result != ERROR_OK) {
+		if (result != ERROR_TARGET_FAILURE)
+			ri4_recover(session, 0);
+		return result;
+	}
+	uint32_t byte_count = ri4_get_u32(reply + 8);
+	if (LOG_LEVEL_IS(LOG_LVL_DEBUG)) {
+		char hex[3 * 48 + 1] = "";
+		for (size_t i = 0; i < MIN(reply_length, (size_t)48); i++)
+			snprintf(hex + 3 * i, 4, "%02x ", reply[i]);
+		LOG_DEBUG("mchp_ri4: '%s' reply %zu bytes: %s", name, reply_length, hex);
+	}
+	if (byte_count >= RI4_HEADER_SIZE + 8U) {
+		uint32_t length = ri4_get_u32(reply + RI4_HEADER_SIZE + 4);
+		if (length > byte_count - RI4_HEADER_SIZE - 8U)
+			return ERROR_FAIL;
+		if (length > out_size)
+			length = out_size;
+		memcpy(out, reply + RI4_HEADER_SIZE + 8U, length);
+		*out_length = length;
+	}
+	return ERROR_OK;
+#else
+	free(payload);
+	(void)out;
+	(void)out_size;
+	return ERROR_FAIL;
+#endif
+}
+
+static int ri4_run_reply(struct mchp_ri4_native *session, const char *name,
+	const uint32_t *params, size_t param_count, uint8_t *out, size_t out_size,
+	size_t *out_length)
+{
+	*out_length = 0;
+	struct ri4_script *script = ri4_find_script(session, name);
+	if (!script)
+		return ERROR_TARGET_RESOURCE_NOT_AVAILABLE;
+	return ri4_raw_reply(session, name, script->data, script->length, params,
+		param_count, out, out_size, out_length);
 }
 
 static int ri4_run_first(struct mchp_ri4_native *session, const char *const *names,
@@ -854,7 +951,8 @@ static void ri4_u16_le(uint8_t *buf, uint16_t value)
 // vdd_mv == 0 means the target is externally powered and nothing is sent.
 // Low-voltage programming: InitPower gets the same value for VDD, VPP-operation
 // and VPP-on, as the Python reference does.
-static int ri4_init_power(struct mchp_ri4_native *session, unsigned int vdd_mv)
+static int ri4_init_power(struct mchp_ri4_native *session, unsigned int vdd_mv,
+	unsigned int vpp_mv)
 {
 	if (!vdd_mv) {
 		LOG_DEBUG("mchp_ri4: target externally powered, probe power left off");
@@ -872,7 +970,11 @@ static int ri4_init_power(struct mchp_ri4_native *session, unsigned int vdd_mv)
 	uint8_t script_init_power[15];
 	script_init_power[0] = 0x40;
 	ri4_u16_le(&script_init_power[1], vdd_mv);	/* VDD */
-	ri4_u16_le(&script_init_power[5], vdd_mv);	/* VPP operation */
+	if (vpp_mv > MCHP_RI4_VPP_MAX_MV) {
+		LOG_ERROR("mchp_ri4: requested VPP %u mV is above %u mV", vpp_mv, MCHP_RI4_VPP_MAX_MV);
+		return ERROR_FAIL;
+	}
+	ri4_u16_le(&script_init_power[5], vpp_mv ? vpp_mv : vdd_mv);	/* VPP operation */
 	ri4_u16_le(&script_init_power[9], vdd_mv);	/* VPP on */
 	script_init_power[13] = 0x42;
 	script_init_power[14] = 0x43;
@@ -893,6 +995,27 @@ static int ri4_init_power(struct mchp_ri4_native *session, unsigned int vdd_mv)
 			steps[i].name, RI4_SCRIPT_NO_DATA);
 		if (result != ERROR_OK)
 			return result;
+	}
+	/* Check what the probe measures, as Ri4PowerController.get_power_status():
+	 * the scripts above succeed even when no supply reaches the target. */
+	static const uint8_t script_status[] = { 0x47 };
+	uint8_t status[32];
+	size_t length = 0;
+	int result = ri4_raw_reply(session, "PowerStatus", script_status, sizeof(script_status),
+		NULL, 0, status, sizeof(status), &length);
+	if (result != ERROR_OK || length < 32) {
+		LOG_ERROR("mchp_ri4: probe power status unavailable (%zu bytes); target power not confirmed",
+			length);
+		return ERROR_FAIL;
+	}
+	uint32_t target_vdd = ri4_get_u32(status + 4);
+	uint32_t sense_vdd = ri4_get_u32(status + 16);
+	LOG_INFO("mchp_ri4: probe VDD: internal %" PRIu32 " mV, target %" PRIu32 " mV, sense %" PRIu32
+		" mV, VPP %" PRIu32 " mV", ri4_get_u32(status), target_vdd, sense_vdd,
+		ri4_get_u32(status + 8));
+	if (sense_vdd + 500U < vdd_mv && target_vdd + 500U < vdd_mv) {
+		LOG_ERROR("mchp_ri4: target VDD is not up (asked for %u mV)", vdd_mv);
+		return ERROR_FAIL;
 	}
 	LOG_INFO("mchp_ri4: probe supplies target VDD %u.%03u V", vdd_mv / 1000, vdd_mv % 1000);
 	return ERROR_OK;
@@ -1078,15 +1201,17 @@ static int ri4_open_usb(struct mchp_ri4_native *session,
 			}
 		}
 	}
-	// Drain any remaining stale data on both IN endpoints
+	// Drain stale data on both IN endpoints. Stale data is already queued, so
+	// a short timeout is enough; a long one only delays start-up (cortex-debug
+	// gives the GDB server 10 s to start listening).
 	{
 		uint8_t drain[RI4_REPLY_SIZE];
 		int ntransferred = 0;
 		(void)libusb_bulk_transfer(session->usb, RI4_SIDE_IN, drain, sizeof(drain),
-			&ntransferred, 5000);
+			&ntransferred, RI4_DRAIN_TIMEOUT);
 		ntransferred = 0;
 		(void)libusb_bulk_transfer(session->usb, RI4_DATA_IN, drain, sizeof(drain),
-			&ntransferred, 5000);
+			&ntransferred, RI4_DRAIN_TIMEOUT);
 	}
 	return ERROR_OK;
 #else
@@ -1134,7 +1259,9 @@ int mchp_ri4_native_open(struct mchp_ri4_native **session_out,
 		config->processor, config->vid, config->pid);
 
 	// Supply target power before any ICSP communication when requested.
-	result = ri4_init_power(session, config->vdd_mv);
+	session->vdd_mv = config->vdd_mv;
+	session->vpp_mv = config->vpp_mv;
+	result = ri4_init_power(session, config->vdd_mv, config->vpp_mv);
 	if (result != ERROR_OK) {
 		LOG_ERROR("mchp_ri4: could not switch on probe target power");
 		mchp_ri4_native_close(session);
@@ -1363,4 +1490,35 @@ int mchp_ri4_native_clear_point(struct mchp_ri4_native *session,
 {
 	uint32_t value = slot;
 	return ri4_run(session, "ClearHWBP", &value, 1, NULL, 0, RI4_SCRIPT_NO_DATA);
+}
+
+bool mchp_ri4_native_has_script(struct mchp_ri4_native *session, const char *name)
+{
+	return ri4_find_script(session, name) != NULL;
+}
+
+int mchp_ri4_native_script(struct mchp_ri4_native *session, const char *name,
+	const uint32_t *params, size_t param_count)
+{
+	return ri4_run(session, name, params, param_count, NULL, 0, RI4_SCRIPT_NO_DATA);
+}
+
+int mchp_ri4_native_script_reply(struct mchp_ri4_native *session, const char *name,
+	const uint32_t *params, size_t param_count, uint8_t *out, size_t out_size,
+	size_t *out_length)
+{
+	return ri4_run_reply(session, name, params, param_count, out, out_size, out_length);
+}
+
+int mchp_ri4_native_script_upload(struct mchp_ri4_native *session, const char *name,
+	const uint32_t *params, size_t param_count, uint8_t *data, size_t length)
+{
+	return ri4_run(session, name, params, param_count, data, length, RI4_SCRIPT_UPLOAD);
+}
+
+int mchp_ri4_native_script_download(struct mchp_ri4_native *session, const char *name,
+	const uint32_t *params, size_t param_count, const uint8_t *data, size_t length)
+{
+	return ri4_run(session, name, params, param_count, (uint8_t *)data, length,
+		RI4_SCRIPT_DOWNLOAD);
 }

@@ -626,6 +626,8 @@ set(src_target_libtarget_la_SOURCES
     src/target/ls1_sap.c
     src/target/mchp_ri4_bridge.c
     src/target/mchp_ri4_bridge.h
+    src/target/mchp_ri4_dspic30.c
+    src/target/mchp_ri4_dspic30.h
     src/target/mchp_ri4_native.c
     src/target/mchp_ri4_native.h
     src/target/mem_ap.c

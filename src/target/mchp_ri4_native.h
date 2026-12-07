@@ -20,9 +20,13 @@ struct mchp_ri4_native_config {
 	const char *script_suffix;
 	/* Target VDD supplied by the probe in millivolts; 0 = externally powered */
 	unsigned int vdd_mv;
+	/* VPP for programming entry in millivolts; 0 = VDD (low-voltage entry).
+	 * Parts without LVP (dsPIC30F: 9-13.25 V) need high voltage on MCLR. */
+	unsigned int vpp_mv;
 };
 
 #define MCHP_RI4_VDD_MAX_MV 6000U
+#define MCHP_RI4_VPP_MAX_MV 13250U
 
 struct mchp_ri4_native_caps {
 	bool erase;
@@ -65,5 +69,17 @@ int mchp_ri4_native_set_watchpoint(struct mchp_ri4_native *session,
 	unsigned int access, unsigned int slot, uint32_t address);
 int mchp_ri4_native_clear_point(struct mchp_ri4_native *session,
 	unsigned int slot);
+
+/* Generic access to named catalog scripts (family-specific debug layers). */
+bool mchp_ri4_native_has_script(struct mchp_ri4_native *session, const char *name);
+int mchp_ri4_native_script(struct mchp_ri4_native *session, const char *name,
+	const uint32_t *params, size_t param_count);
+int mchp_ri4_native_script_reply(struct mchp_ri4_native *session, const char *name,
+	const uint32_t *params, size_t param_count, uint8_t *out, size_t out_size,
+	size_t *out_length);
+int mchp_ri4_native_script_upload(struct mchp_ri4_native *session, const char *name,
+	const uint32_t *params, size_t param_count, uint8_t *data, size_t length);
+int mchp_ri4_native_script_download(struct mchp_ri4_native *session, const char *name,
+	const uint32_t *params, size_t param_count, const uint8_t *data, size_t length);
 
 #endif /* OPENOCD_TARGET_MCHP_RI4_NATIVE_H */

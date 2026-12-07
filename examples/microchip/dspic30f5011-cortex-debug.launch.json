@@ -1,0 +1,55 @@
+{
+    // cortex-debug (marus25.cortex-debug) configurations for a dsPIC30F5011.
+    // Copy into .vscode/launch.json and adjust the paths marked below.
+    //
+    // Tools: pic30-elf-gdb/-objdump/-nm from embeddyn tools/gdb-dspic/build.sh,
+    // OpenOCD built from embeddyn externals/openocd.
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "dsPIC30F5011: PICkit 4 (OpenOCD)",
+            "type": "cortex-debug",
+            "request": "launch",
+            "servertype": "openocd",
+            "cwd": "${workspaceFolder}",
+            "executable": "${workspaceFolder}/build/app.elf",            // XC16 -g ELF
+            "armToolchainPath": "/dev/shm/gdb-dspic/inst/bin",            // pic30-elf-gdb, objdump, nm
+            "toolchainPrefix": "pic30-elf",
+            "serverpath": "/path/to/openocd",                             // embeddyn OpenOCD build
+            "searchDir": ["/path/to/embeddyn/externals/openocd/tcl"],
+            "openOCDPreConfigLaunchCommands": [
+                "set MCHP_RI4_SCRIPTS /path/to/PICkit4_TP/scripts.xml",
+                "set MCHP_RI4_DEBUG_EXEC /path/to/PICkit4_TP/firmware/RIDE_02_020106.hex",
+                "set MCHP_RI4_VDD 5.0"                                    // or "external"
+            ],
+            "configFiles": ["/path/to/embeddyn/externals/openocd/examples/microchip/dspic30f5011-pickit4-debug.cfg"],
+            // Program through ICSP (fast, includes configuration words), then
+            // restart the debug executive halted at the reset vector.
+            "overrideLaunchCommands": [
+                "monitor mchp_ri4 program mchp.cpu ${workspaceFolder}/build/app.hex verify",
+                "monitor reset halt"
+            ],
+            "overrideRestartCommands": ["monitor reset halt"],
+            "overrideResetCommands": ["monitor reset halt"],
+            "runToEntryPoint": "main"
+        },
+        {
+            // Same firmware in the embeddyn Renode model: start Renode with
+            //   machine StartGdbServer 3333 true
+            // after loading the platform and the firmware.
+            "name": "dsPIC30F5011: Renode",
+            "type": "cortex-debug",
+            "request": "launch",
+            "servertype": "external",
+            "gdbTarget": "localhost:3333",
+            "cwd": "${workspaceFolder}",
+            "executable": "${workspaceFolder}/build/app.elf",
+            "armToolchainPath": "/dev/shm/gdb-dspic/inst/bin",
+            "toolchainPrefix": "pic30-elf",
+            "overrideLaunchCommands": ["load"],
+            "overrideRestartCommands": [],
+            "overrideResetCommands": [],
+            "runToEntryPoint": "main"
+        }
+    ]
+}

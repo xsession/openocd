@@ -1,0 +1,125 @@
+# dsPIC30F debugging over PICkit 4 (RI4)
+
+OpenOCD debugs dsPIC30F parts on its own through a PICkit 4 (or ICD 4), using
+Microchip's debug executive (DE). GDB is `pic30-elf-gdb` from embeddyn
+`tools/gdb-dspic`. VS Code drives it through cortex-debug.
+
+Status (2026-12-07): verified on a dsPIC30F5011 with a PICkit 4 supplying 5 V:
+- ICSP programming with verify, including the configuration words;
+- the debug executive load;
+- halt, step, run, registers, data and program memory;
+- software breakpoints, and a GDB session;
+- the cortex-debug adapter: launch (programs the chip), breakpoint, scopes,
+  watch, next, step out, pause, disconnect.
+
+The same tools also work against the Renode dsPIC30F5011 model.
+
+## Files
+
+- `src/target/mchp_ri4_dspic30.c/.h`: the DE protocol, register and memory
+  access, and ICSP image programming.
+- `src/target/mchp_ri4_bridge.c`: dispatches to the dsPIC30F layer when the
+  family is `DSPIC30F` or the processor name starts with `dsPIC30F`.
+- `examples/microchip/dspic30f5011-pickit4-debug.cfg`: OpenOCD config.
+- `examples/microchip/dspic30f5011-cortex-debug.launch.json`: VS Code.
+
+## Protocol
+
+The protocol follows MPLAB X's RI4 controller (`Debugger33FJ`,
+`Programmer33FJ`, `Programmer30F`). All operations use the device's scripts
+from the PICkit 4 catalog.
+
+| Step | Scripts |
+|---|---|
+| Load the DE (only if it differs) | `EnterTMOD_HV`, `ReadProgmem(0x800000, 0x900)`, `EraseTestmemRange(0x800000, 0x900)`, `WriteProgmem(0x800000, 0x900)`, read back, `ExitTMOD` |
+| Start debugging, or reset | `EnterDebugMode`, `GetVersionDE` |
+| Run control | `Halt`, `Run`, `SingleStep`, `GetHaltStatus` (`0xaaaaaaaa` = halted) |
+| PC | `GetPC` (3 bytes, PC units); set with `WriteRAM(0x2e, 4)` |
+| Data memory | `ReadRAM`/`WriteRAM(addr, len)` |
+| Program memory | `ReadProgmemDE(pc, bytes)` in 4-word granules, never across a 64K-PC boundary; writes are 32-word panels: read, modify, `WriteProgmemDE(panel_pc)` |
+| EEPROM (read) | `ReadEEDataDE(pc, bytes)` |
+| Image programming | `EnterTMOD_HV`, `EraseChip(0)`, `WriteProgmem` in row runs, `WriteDataEEmem`, `WriteConfigmem`, `ExitTMOD`, then the DE starts again. `EraseChip` leaves executive memory (the DE) alone. |
+
+Details:
+
+- **Packed program data.** On dsPIC30F, every `*Progmem*` script carries 3
+  bytes per word, two words packed as `lo0 mid0 hi0 hi1 lo1 mid1`. Lengths
+  are in packed bytes; addresses are PCs.
+- **Executive memory.** The DE hex is linked at PC 0 and goes to PC
+  0x800000–0x8005ff. The user IDs at 0x8005c0–0x8005ff lie inside the erased
+  range, so they are read first and written back with the DE image.
+- **Registers the halted DE borrows.** The user's values sit in the DE save
+  area:
+  - W0–W5 at 0x808–0x813
+  - W12, W13 at 0x814, 0x816
+  - W15 at 0x818
+  - SPLIM, TBLPAG, SR at 0x81a, 0x81c, 0x81e
+  - NVMADRU, NVMADR at 0x820, 0x822
+
+  Data reads and writes redirect these addresses.
+- **Breakpoints.** Software only: BREAK (`0xda4000`) is written into flash.
+  When the target halts on one, the PC is one word past it. The layer moves
+  the PC back and reports a breakpoint. The part's two hardware breakpoints
+  (emulation registers at 0xfd0000) are not implemented.
+- **Configuration words** are not written in debug mode. `load` skips them
+  with a warning; `mchp_ri4 program` writes them, one 16-bit little-endian
+  word each. It clears FICD BKBUG (bit 15), as MPLAB does for a debug build:
+  with BKBUG = 1 `EnterDebugMode` fails (script status 0xa00). Unimplemented
+  bits read back as 0, so the verify accepts a read-back whose 1 bits are a
+  subset of the written word.
+- **Power and VPP.** dsPIC30F has no low-voltage ICSP: `EnterTMOD_HV` needs
+  9–13.25 V on MCLR. The example config sets `MCHP_RI4_VPP 12.0` (the
+  `-vpp` option); with VPP = VDD every ICSP read returns zeros. After
+  powering up, OpenOCD reads the probe's measured voltages and stops if the
+  target VDD is not there.
+
+## Memory map seen by GDB
+
+- `0x0000`–`0xffff`: data memory.
+- `0x01000000 + 2 * PC`: program flash. PC 0–0xafff can be read and written;
+  EEPROM PC 0x7ffc00–0x7fffff can be read.
+
+## Use
+
+```bash
+openocd -s externals/openocd/tcl \
+  -c "set MCHP_RI4_SCRIPTS .../PICkit4_TP/<ver>/firmware/scripts.xml" \
+  -c "set MCHP_RI4_DEBUG_EXEC .../PICkit4_TP/<ver>/firmware/RIDE_02_020106.hex" \
+  -c "set MCHP_RI4_VDD 5.0" \
+  -c "set MCHP_RI4_VPP 12.0" \
+  -f externals/openocd/examples/microchip/dspic30f5011-pickit4-debug.cfg
+```
+
+```text
+pic30-elf-gdb app.elf
+(gdb) target extended-remote :3333
+(gdb) monitor mchp_ri4 program mchp.cpu app.hex verify
+(gdb) monitor reset halt
+(gdb) break main
+(gdb) continue
+```
+
+Requirements on the firmware:
+
+- Build it for debugging (`-g`), with the DE's RAM reserved (MPLAB "Debug"
+  build or `-Wl,--defsym=__ICD2RAM=1`).
+- Its ICS configuration bits must select the PGC/PGD pair PICkit 4 is wired
+  to.
+
+## Troubleshooting
+
+- `mchp_ri4 script <target> <name> [upload <bytes>] [params...]` runs one
+  script of the catalog and prints its reply, e.g.
+  `mchp_ri4 script mchp.cpu EnterTMOD_HV`, then
+  `mchp_ri4 script mchp.cpu GetDeviceID upload 4` (dsPIC30F5011:
+  `03 10 80 00`), then `mchp_ri4 script mchp.cpu ExitTMOD`.
+- "the debug executive did not start": the flash image has BKBUG = 1 (a
+  release build) or another ICS pair. Program a debug build with
+  `mchp_ri4 program`; it works without the debug executive running.
+
+## Not yet exercised on hardware
+
+- `WriteDataEEmem` (EEPROM data in the image): assumed 16-bit little-endian,
+  like the configuration words, and verified by reading back.
+- Writing program memory from GDB (`load`, `set {int}`): uses
+  `WriteProgmemDE` panels, the same path as software breakpoints.
