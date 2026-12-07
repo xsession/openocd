@@ -77,6 +77,7 @@
 #define C28X_SSR_RSM_SHIFT       24
 #define C28X_SSR_RSM_MASK        (3u << C28X_SSR_RSM_SHIFT)
 #define C28X_SSR_DCON            (1u << 9)
+#define C28X_SSR_SYNC_LOSS       (1u << 19)
 #define C28X_SSR_ONE             (1u << 0)
 
 #define C28X_MU_NO_ID            (1u << 30)
@@ -1048,6 +1049,15 @@ static int c28x_halt(struct target *target)
 			LOG_ERROR("C28x did not enter halt state (SSR=0x%08" PRIx32 ", MSR=0x%02x)",
 				status, c28x->msr_value);
 			return ERROR_FAIL;
+		}
+		/* While SYNC_LOSS is latched, execution-control writes are ignored
+		 * entirely (observed on F28M35x hardware after free-running the
+		 * CPU: SSR bit19 set, MF0 writes dropped, RSM stuck at EXE_CONT).
+		 * Clear it first and only then reissue the halt directive. */
+		if (status & C28X_SSR_SYNC_LOSS) {
+			int rc = c28x_clear_sync_loss(target);
+			if (rc != ERROR_OK)
+				return rc;
 		}
 		if ((attempt & 3) == 3) {
 			int rc = c28x_execute_directive(target, C28X_MF0_EXE_HALT, false);
