@@ -661,11 +661,13 @@ static int c28x_scan_status(struct target *target, uint32_t *status)
 	retval = c28x_irscan_payload(target, C28X_IR_BYPASS, 0, NULL);
 	if (retval != ERROR_OK)
 		return retval;
-	retval = c28x_irscan_payload(target, C28X_IR_BYPASS, 0, &value);
+	uint8_t msr = 0;
+	retval = c28x_irscan_payload_ex(target, C28X_IR_BYPASS, 0, &value, &msr);
 	if (retval != ERROR_OK)
 		return retval;
 
 	c28x->status_value = value;
+	c28x->msr_value = msr;
 	if (status)
 		*status = value;
 	return ERROR_OK;
@@ -710,11 +712,22 @@ static int c28x_debug_connect(struct target *target)
 static int c28x_execute_directive(struct target *target, uint32_t directive,
 		bool interrupts_enabled)
 {
-	uint32_t mf0 = C28X_MF0_SYNC_LD | C28X_MF0_EXE_LD | C28X_MF0_QUAL_LD |
+	/* Do NOT combine SYNC_LD with the execution directive: the sync-loss
+	 * clear resets the clock-domain synchronization logic and can drop the
+	 * execution-control payload of the same write.  The documented working
+	 * order is execution directive first, sync clear as a separate write
+	 * after the run state machine has accepted it (E2E 1032907). */
+	uint32_t mf0 = C28X_MF0_EXE_LD | C28X_MF0_QUAL_LD |
 		C28X_MF0_CND_MASK_RUDE | C28X_MF0_DFR_RESET | directive;
 	if (interrupts_enabled)
 		mf0 |= C28X_MF0_DINT;
 	return c28x_scan_write(target, C28X_IR_LD_MF_REG_0, mf0);
+}
+
+static int c28x_clear_sync_loss(struct target *target)
+{
+	/* SYNC_LD with SYNC_LOSS(bit30)=0 clears any outstanding sync loss. */
+	return c28x_scan_write(target, C28X_IR_LD_MF_REG_0, C28X_MF0_SYNC_LD);
 }
 
 static uint32_t c28x_mu_address(unsigned int mucyc, uint32_t address)
@@ -1015,26 +1028,32 @@ static int c28x_halt(struct target *target)
 	if (retval != ERROR_OK)
 		return retval;
 
-	for (unsigned int attempt = 0; attempt < 32; attempt++) {
+	bool stopped = false;
+	for (unsigned int attempt = 0; attempt < 64; attempt++) {
 		uint32_t status = 0;
 		retval = c28x_scan_status(target, &status);
 		if (retval != ERROR_OK)
 			return retval;
-		if ((status & C28X_SSR_RSM_MASK) == 0)
+		/* RSM only reflects the *commanded* execution state (SPRUF82); the
+		 * CPU has truly stopped only when MSR:STOPPED is set.  Issuing
+		 * memory-unit commands before that point wedges JXSM/FXSM. */
+		if ((c28x->msr_value & 2) && (status & C28X_SSR_RSM_MASK) == 0) {
+			stopped = true;
 			break;
-		if (attempt == 31) {
-			LOG_ERROR("C28x did not enter halt state (SSR=0x%08" PRIx32 ")", status);
+		}
+		if (attempt == 63) {
+			LOG_ERROR("C28x did not enter halt state (SSR=0x%08" PRIx32 ", MSR=0x%02x)",
+				status, c28x->msr_value);
 			return ERROR_FAIL;
 		}
-		/* The execution-control write is accepted only when JXSM is ready;
-		 * a free-running CPU with sticky SYNC_LOSS can cause the first
-		 * write to be dropped, so reissue it while waiting. */
 		if ((attempt & 3) == 3) {
 			int rc = c28x_execute_directive(target, C28X_MF0_EXE_HALT, false);
 			if (rc != ERROR_OK)
 				return rc;
 		}
 	}
+	if (stopped)
+		c28x_clear_sync_loss(target);
 
 	target->state = TARGET_HALTED;
 	target->debug_reason = DBG_REASON_DBGRQ;

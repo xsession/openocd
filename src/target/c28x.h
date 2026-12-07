@@ -38,6 +38,7 @@ struct c28x_common {
 	uint32_t xds110_memread_cmd;
 	uint32_t xds110_memwrite_cmd;
 	uint32_t status_value;
+	uint8_t msr_value;
 	uint32_t status_halt_mask;
 	uint32_t status_run_mask;
 	unsigned int status_dr_bits;
