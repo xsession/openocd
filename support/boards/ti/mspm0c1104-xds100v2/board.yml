@@ -1,0 +1,23 @@
+name: MSPM0C1104 with XDS100v2 experimental SWD
+vendor: ti
+status: experimental
+soc: ti/mspm0c1104
+programmer: ti/xds100v2
+runtime_files:
+  board: tcl/board/ti/mspm0c1104-xds100v2.cfg
+  target: tcl/target/ti/mspm0c1104.cfg
+  interface: tcl/interface/ti/xds100v2-swd.cfg
+  ftdi_interface: tcl/interface/ftdi/xds100v2-swd.cfg
+examples:
+  - examples/mspm0c1104-xds100v2.cfg
+docs:
+  - docs/targets/ti_mspm0c1104.md
+  - docs/programmers/ti_xds100.md
+validation:
+  config_load: passed
+  real_hardware_attach: pending
+  destructive_flash: deferred
+notes:
+  - Requires XDS100v2 TDO directly to SWDIO and TDI through a series resistor to SWDIO.
+  - XDS100v2 TDIS must connect directly to target GND and TVD/VTREF must sense target VDD.
+  - This is not a TI-supported XDS100v2 operating mode.

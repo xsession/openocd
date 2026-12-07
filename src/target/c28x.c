@@ -38,6 +38,68 @@
 #define C28X_STATUS_HALT_MASK_DEFAULT 0x1
 #define C28X_STATUS_RUN_MASK_DEFAULT 0x2
 
+/* TI SPRUF82 C28x ICEMaker scan protocol.
+ *
+ * The C28x does not use the normal JTAG DR path for debug transactions.
+ * Every operation is a 38-bit IR-path scan: GPSR payload in bits 31:0 and
+ * the six-bit instruction in EXSR bits 37:32. OpenOCD scans bit zero first,
+ * so the combined integer layout is exactly (opcode << 32) | payload. */
+#define C28X_IR_LEN              38
+#define C28X_IR_SYS_ACC_W16      0x31u
+#define C28X_IR_SYS_ACC_W32      0x32u
+#define C28X_IR_SYS_ACC_WD       0x33u
+#define C28X_IR_SYS_ACC_R16      0x35u
+#define C28X_IR_SYS_ACC_R32      0x36u
+#define C28X_IR_SYS_ACC_RDATA    0x37u
+#define C28X_IR_LD_MF_REG_0      0x3bu
+#define C28X_IR_LD_DMA_WD        0x3cu
+#define C28X_IR_LD_MF_REG_1      0x3du
+#define C28X_IR_DC_STRBS         0x3eu
+#define C28X_IR_BYPASS           0x3fu
+
+#define C28X_DC_STRBS_DCONID     0xaau
+#define C28X_DC_STRBS_CJXSM      (1u << 15)
+#define C28X_DC_STRBS_CRDY_ACT   (1u << 13)
+#define C28X_DC_STRBS_CRES_ACT   (1u << 12)
+#define C28X_DC_STRBS_CCLK_ACT   (1u << 11)
+#define C28X_DC_STRBS_CTLR_ACT   (1u << 10)
+#define C28X_MF0_SYNC_LD         (1u << 31)
+#define C28X_MF0_EXE_LD          (1u << 15)
+#define C28X_MF0_DINT            (1u << 10)
+#define C28X_MF0_QUAL_LD         (1u << 7)
+#define C28X_MF0_CND_MASK_RUDE   (3u << 5)
+#define C28X_MF0_EXE_HALT        (0u << 8)
+#define C28X_MF0_EXE_STEP        (1u << 8)
+#define C28X_MF0_EXE_COND        (2u << 8)
+
+#define C28X_SSR_RSM_SHIFT       24
+#define C28X_SSR_RSM_MASK        (3u << C28X_SSR_RSM_SHIFT)
+#define C28X_SSR_DCON            (1u << 9)
+#define C28X_SSR_ONE             (1u << 0)
+
+#define C28X_MU_NO_ID            (1u << 30)
+#define C28X_MU_MUHP             (1u << 29)
+#define C28X_MU_MUHPI            (1u << 28)
+#define C28X_MU_MUDBG            (1u << 27)
+#define C28X_MU_MUCYC_PROGRAM    (0u << 24)
+#define C28X_MU_MUCYC_DATA       (1u << 24)
+#define C28X_MU_MUCYC_REGISTER   (2u << 24)
+
+/* Corrected register indexes from TI's public SPRUF82 errata/FAQ. */
+#define C28X_IDX_XAR0            0u
+#define C28X_IDX_SP              14u
+#define C28X_IDX_IC              320u
+#define C28X_IDX_RPC             15u
+#define C28X_IDX_ACC             224u
+#define C28X_IDX_P               256u
+#define C28X_IDX_XT              160u
+#define C28X_IDX_ST0             192u
+#define C28X_IDX_ST1             11u
+#define C28X_IDX_IER             12u
+#define C28X_IDX_IFR             13u
+#define C28X_IDX_DBGIER          9u
+#define C28X_IDX_DP              10u
+
 /* CCS-derived TI C28x register ID table.
  *
  * Source package: Code Composer Studio ccs_base.zip
@@ -162,8 +224,8 @@ enum c28x_regnum {
 };
 
 static const struct c28x_reg_desc c28x_reg_descs[C28X_NUM_REGS] = {
-	[C28X_REG_PC] = { "PC", 0, 24, "general" },
-	[C28X_REG_SP] = { "SP", 1, 16, "general" },
+	[C28X_REG_PC] = { "PC", 0, 22, "general" },
+	[C28X_REG_SP] = { "SP", 1, 22, "general" },
 	[C28X_REG_ACC] = { "ACC", 2, 32, "general" },
 	[C28X_REG_P] = { "P", 3, 32, "general" },
 	[C28X_REG_XT] = { "XT", 4, 32, "general" },
@@ -181,7 +243,7 @@ static const struct c28x_reg_desc c28x_reg_descs[C28X_NUM_REGS] = {
 	[C28X_REG_IFR] = { "IFR", 16, 16, "system" },
 	[C28X_REG_DP] = { "DP", 17, 16, "system" },
 	[C28X_REG_DBGIER] = { "DBGIER", 18, 16, "system" },
-	[C28X_REG_RPC] = { "RPC", 19, 24, "system" },
+	[C28X_REG_RPC] = { "RPC", 19, 22, "system" },
 	[C28X_REG_RPTC] = { "RPTC", 20, 16, "system" },
 };
 
@@ -391,22 +453,129 @@ static int c28x_transport_required(struct target *target, const char *op)
 	return ERROR_OK;
 }
 
+static int c28x_irscan_payload_ex(struct target *target, uint8_t opcode,
+		uint32_t payload, uint32_t *captured, uint8_t *msr)
+{
+	uint8_t out[DIV_ROUND_UP(C28X_IR_LEN, 8)] = { 0 };
+	uint8_t in[DIV_ROUND_UP(C28X_IR_LEN, 8)] = { 0 };
+	struct scan_field field = {
+		.num_bits = C28X_IR_LEN,
+		.out_value = out,
+		.in_value = in,
+	};
+
+	buf_set_u32(out, 0, 32, payload);
+	buf_set_u32(out, 32, 6, opcode);
+	/* CAPTURE_IR in the C28x ICEMaker loads MSR/status rather than the
+	 * standard JTAG 01 sentinel.  Use the no-verify primitive for all
+	 * silicon-specific scans; scan integrity is checked by MSR/DTYPE. */
+	jtag_add_ir_scan_noverify(target->tap, &field, TAP_IDLE);
+	jtag_add_runtest(16, TAP_IDLE);
+	int retval = jtag_execute_queue();
+	if (retval != ERROR_OK)
+		return retval;
+
+	if (captured)
+		*captured = buf_get_u32(in, 0, 32);
+	if (msr)
+		*msr = (uint8_t)buf_get_u32(in, 32, 6);
+	return ERROR_OK;
+}
+
+static int c28x_irscan_payload(struct target *target, uint8_t opcode,
+		uint32_t payload, uint32_t *captured)
+{
+	return c28x_irscan_payload_ex(target, opcode, payload, captured, NULL);
+}
+
+static int c28x_scan_write(struct target *target, uint8_t opcode, uint32_t payload);
+
+static int c28x_scan_readback(struct target *target, uint32_t payload,
+		uint32_t *data, uint8_t *msr_out)
+{
+	uint8_t msr = 0;
+	int retval = c28x_irscan_payload_ex(target, C28X_IR_SYS_ACC_RDATA,
+		payload, data, &msr);
+	if (retval != ERROR_OK)
+		return retval;
+	if (msr_out)
+		*msr_out = msr;
+	return ERROR_OK;
+}
+
+/* SYS_ACC_R with zz=11 is the passive readback form.  The MSR captured by
+ * that scan reports whether the preceding memory-unit command was accepted;
+ * if CFAIL is set, reissue the real read command rather than repeating only
+ * the passive scan (TI E2E 727895). */
+static int c28x_scan_read_command(struct target *target, uint8_t opcode,
+		uint32_t address, uint32_t *data)
+{
+	uint32_t value = 0;
+	uint8_t msr = 0;
+	int retval;
+
+	for (unsigned int attempt = 0; attempt < 8; attempt++) {
+		retval = c28x_scan_write(target, opcode, address);
+		if (retval != ERROR_OK)
+			return retval;
+		retval = c28x_scan_readback(target, address, &value, &msr);
+		if (retval != ERROR_OK)
+			return retval;
+		if (!(msr & 1) && ((msr >> 3) & 0x7) == 1) {
+			*data = value;
+			return ERROR_OK;
+		}
+	}
+
+	LOG_ERROR("C28x readback did not return a memory-unit word (MSR=0x%02x, GPSR=0x%08" PRIx32 ")",
+		msr, value);
+	return ERROR_FAIL;
+}
+
+/* Data is loaded with SYS_ACC_W zz=11 before the address command.  A second
+ * zz=11 scan is passive and reports, through the captured MSR, whether the
+ * preceding address command was accepted. */
+static int c28x_scan_write_command(struct target *target, uint8_t opcode,
+		uint32_t address, uint32_t data)
+{
+	uint32_t captured = 0;
+	uint8_t msr = 0;
+	int retval;
+
+	for (unsigned int attempt = 0; attempt < 8; attempt++) {
+		retval = c28x_scan_write(target, C28X_IR_SYS_ACC_WD, data);
+		if (retval != ERROR_OK)
+			return retval;
+		retval = c28x_scan_write(target, opcode, address);
+		if (retval != ERROR_OK)
+			return retval;
+		retval = c28x_irscan_payload_ex(target, C28X_IR_SYS_ACC_WD, 0,
+			&captured, &msr);
+		if (retval != ERROR_OK)
+			return retval;
+		if (!(msr & 1))
+			return ERROR_OK;
+	}
+
+	LOG_ERROR("C28x memory-unit write command was not accepted (MSR=0x%02x)", msr);
+	return ERROR_FAIL;
+}
+
+static int c28x_scan_write(struct target *target, uint8_t opcode, uint32_t payload)
+{
+	return c28x_irscan_payload(target, opcode, payload, NULL);
+}
+
+/* Compatibility helpers for experimental raw-scan commands and optional
+ * breakpoint/watchpoint descriptors.  Normal debug operations use the SPRUF82
+ * combined-IR helpers above rather than these legacy hooks. */
 static int c28x_irscan(struct target *target, const struct c28x_scan_ir *ir)
 {
 	if (!ir->valid) {
 		LOG_ERROR("C28x debug transport opcode is not configured");
 		return ERROR_FAIL;
 	}
-
-	uint8_t out[DIV_ROUND_UP(32, 8)] = { 0 };
-	struct scan_field field = {
-		.num_bits = target->tap->ir_length,
-		.out_value = out,
-	};
-
-	buf_set_u32(out, 0, field.num_bits, ir->value);
-	jtag_add_ir_scan(target->tap, &field, TAP_IDLE);
-	return ERROR_OK;
+	return c28x_scan_write(target, (uint8_t)(ir->value & 0x3f), 0);
 }
 
 static int c28x_drscan(struct target *target, unsigned int bits,
@@ -419,7 +588,6 @@ static int c28x_drscan(struct target *target, unsigned int bits,
 		return ERROR_COMMAND_ARGUMENT_INVALID;
 
 	buf_set_u64(out, 0, bits, out_value);
-
 	struct scan_field field = {
 		.num_bits = bits,
 		.out_value = out,
@@ -430,141 +598,206 @@ static int c28x_drscan(struct target *target, unsigned int bits,
 	int retval = jtag_execute_queue();
 	if (retval != ERROR_OK)
 		return retval;
-
 	if (in_value)
 		*in_value = buf_get_u64(in, 0, bits);
-
 	return ERROR_OK;
-}
-
-static int c28x_write_pulse(struct target *target, const struct c28x_scan_ir *ir)
-{
-	int retval = c28x_irscan(target, ir);
-	if (retval != ERROR_OK)
-		return retval;
-	return jtag_execute_queue();
 }
 
 static int c28x_scan_idcode(struct target *target, uint32_t *idcode)
 {
-	struct c28x_common *c28x = target_to_c28x(target);
-	uint64_t value = 0;
-	int retval;
-
-	retval = c28x_transport_required(target, "IDCODE read");
+	uint32_t status = 0;
+	int retval = c28x_irscan_payload(target, C28X_IR_BYPASS, 0, &status);
 	if (retval != ERROR_OK)
 		return retval;
-	retval = c28x_irscan(target, &c28x->ir_idcode);
-	if (retval != ERROR_OK)
-		return retval;
-	retval = c28x_drscan(target, 32, 0, &value);
-	if (retval != ERROR_OK)
-		return retval;
-
-	*idcode = (uint32_t)value;
+	*idcode = status;
 	return ERROR_OK;
 }
 
 static int c28x_scan_status(struct target *target, uint32_t *status)
 {
 	struct c28x_common *c28x = target_to_c28x(target);
-	uint64_t value = 0;
+	uint32_t value = 0;
 	int retval;
 
 	retval = c28x_transport_required(target, "status read");
 	if (retval != ERROR_OK)
 		return retval;
-	retval = c28x_irscan(target, &c28x->ir_status);
-	if (retval != ERROR_OK)
-		return retval;
-	retval = c28x_drscan(target, c28x->status_dr_bits, 0, &value);
+	retval = c28x_irscan_payload(target, C28X_IR_BYPASS, 0, &value);
 	if (retval != ERROR_OK)
 		return retval;
 
-	c28x->status_value = (uint32_t)value;
+	c28x->status_value = value;
 	if (status)
-		*status = c28x->status_value;
+		*status = value;
 	return ERROR_OK;
 }
 
-/* Configurable packet format used by the generic transport:
- *   register read/write DR:  [7:0] regnum, [39:8] value for writes
- *   memory read/write16 DR:  [31:0] word address, [47:32] value for writes
- * These packets are deliberately isolated here so a later silicon-specific
- * driver can replace only these helpers once the private TI TAP encoding is
- * available. */
+static int c28x_debug_connect(struct target *target)
+{
+	uint32_t status = 0;
+	int retval;
+
+	retval = c28x_scan_write(target, C28X_IR_DC_STRBS, C28X_DC_STRBS_DCONID);
+	if (retval != ERROR_OK)
+		return retval;
+
+	/* Reset leaves SYNC_LOSS sticky, and a desynchronized JXSM makes every
+	 * subsequent SYS_ACC command fail with MSR:CFAIL.  Clear the sticky
+	 * synchronization/activity flags and force JXSM back to its ready state.
+	 * DCONID must be rewritten on every DC_STRBS update to stay connected. */
+	retval = c28x_scan_write(target, C28X_IR_LD_MF_REG_0, C28X_MF0_SYNC_LD);
+	if (retval != ERROR_OK)
+		return retval;
+	retval = c28x_scan_write(target, C28X_IR_DC_STRBS,
+		C28X_DC_STRBS_CJXSM | C28X_DC_STRBS_CRDY_ACT |
+		C28X_DC_STRBS_CRES_ACT | C28X_DC_STRBS_CCLK_ACT |
+		C28X_DC_STRBS_CTLR_ACT | C28X_DC_STRBS_DCONID);
+	if (retval != ERROR_OK)
+		return retval;
+
+	retval = c28x_scan_status(target, &status);
+	if (retval != ERROR_OK)
+		return retval;
+	if (!(status & C28X_SSR_DCON)) {
+		LOG_ERROR("C28x debugger-connect scan was not acknowledged (SSR=0x%08" PRIx32 ")", status);
+		return ERROR_FAIL;
+	}
+	if (status & (1u << 19))
+		LOG_WARNING("C28x SYNC_LOSS remained set after debug initialization (SSR=0x%08" PRIx32 ")", status);
+	if (!(status & C28X_SSR_ONE))
+		LOG_WARNING("C28x SSR sanity bit is clear (SSR=0x%08" PRIx32 ")", status);
+	return ERROR_OK;
+}
+
+static int c28x_execute_directive(struct target *target, uint32_t directive,
+		bool interrupts_enabled)
+{
+	uint32_t mf0 = C28X_MF0_EXE_LD | C28X_MF0_QUAL_LD |
+		C28X_MF0_CND_MASK_RUDE | directive;
+	if (interrupts_enabled)
+		mf0 |= C28X_MF0_DINT;
+	return c28x_scan_write(target, C28X_IR_LD_MF_REG_0, mf0);
+}
+
+static uint32_t c28x_mu_address(unsigned int mucyc, uint32_t address)
+{
+	return C28X_MU_NO_ID | C28X_MU_MUHP | C28X_MU_MUHPI | C28X_MU_MUDBG |
+		mucyc | (address & 0x00ffffff);
+}
+
+static uint32_t c28x_reg_scan_index(unsigned int regnum)
+{
+	switch (regnum) {
+	case C28X_REG_PC:
+		return C28X_IDX_IC;
+	case C28X_REG_SP:
+		return C28X_IDX_SP;
+	case C28X_REG_ACC:
+		return C28X_IDX_ACC;
+	case C28X_REG_P:
+		return C28X_IDX_P;
+	case C28X_REG_XT:
+		return C28X_IDX_XT;
+	case C28X_REG_ST0:
+		return C28X_IDX_ST0;
+	case C28X_REG_ST1:
+		return C28X_IDX_ST1;
+	case C28X_REG_XAR0:
+	case C28X_REG_XAR1:
+	case C28X_REG_XAR2:
+	case C28X_REG_XAR3:
+	case C28X_REG_XAR4:
+	case C28X_REG_XAR5:
+	case C28X_REG_XAR6:
+	case C28X_REG_XAR7:
+		return C28X_IDX_XAR0 + regnum - C28X_REG_XAR0;
+	case C28X_REG_IER:
+		return C28X_IDX_IER;
+	case C28X_REG_IFR:
+		return C28X_IDX_IFR;
+	case C28X_REG_DP:
+		return C28X_IDX_DP;
+	case C28X_REG_DBGIER:
+		return C28X_IDX_DBGIER;
+	case C28X_REG_RPC:
+		return C28X_IDX_RPC;
+	default:
+		return UINT32_MAX;
+	}
+}
+
 static int c28x_transport_read_reg(struct target *target, unsigned int regnum,
 		uint32_t *value)
 {
-	struct c28x_common *c28x = target_to_c28x(target);
-	uint64_t in = 0;
+	uint32_t index = c28x_reg_scan_index(regnum);
+	uint32_t width;
+	uint32_t data = 0;
 	int retval;
 
+	if (index == UINT32_MAX || regnum >= C28X_NUM_REGS)
+		return ERROR_COMMAND_ARGUMENT_INVALID;
+	width = c28x_reg_descs[regnum].bits;
 	retval = c28x_transport_required(target, "register read");
 	if (retval != ERROR_OK)
 		return retval;
-	retval = c28x_irscan(target, &c28x->ir_reg_read);
-	if (retval != ERROR_OK)
-		return retval;
-	retval = c28x_drscan(target, 40, regnum & 0xff, &in);
+
+	retval = c28x_scan_read_command(target,
+		width > 16 ? C28X_IR_SYS_ACC_R32 : C28X_IR_SYS_ACC_R16,
+		c28x_mu_address(C28X_MU_MUCYC_REGISTER, index), &data);
 	if (retval != ERROR_OK)
 		return retval;
 
-	*value = (uint32_t)(in >> 8);
+	*value = data;
 	return ERROR_OK;
 }
 
 static int c28x_transport_write_reg(struct target *target, unsigned int regnum,
 		uint32_t value)
 {
-	struct c28x_common *c28x = target_to_c28x(target);
-	uint64_t packet = (regnum & 0xff) | ((uint64_t)value << 8);
+	uint32_t index = c28x_reg_scan_index(regnum);
+	uint32_t width;
 	int retval;
 
+	if (index == UINT32_MAX || regnum >= C28X_NUM_REGS)
+		return ERROR_COMMAND_ARGUMENT_INVALID;
+	width = c28x_reg_descs[regnum].bits;
 	retval = c28x_transport_required(target, "register write");
 	if (retval != ERROR_OK)
 		return retval;
-	retval = c28x_irscan(target, &c28x->ir_reg_write);
-	if (retval != ERROR_OK)
-		return retval;
-	return c28x_drscan(target, 40, packet, NULL);
+
+	return c28x_scan_write_command(target,
+		width > 16 ? C28X_IR_SYS_ACC_W32 : C28X_IR_SYS_ACC_W16,
+		c28x_mu_address(C28X_MU_MUCYC_REGISTER, index), value);
 }
 
 static int c28x_transport_read_mem16(struct target *target, uint32_t word_addr,
 		uint16_t *value)
 {
-	struct c28x_common *c28x = target_to_c28x(target);
-	uint64_t in = 0;
+	uint32_t data = 0;
 	int retval;
 
 	retval = c28x_transport_required(target, "16-bit memory read");
 	if (retval != ERROR_OK)
 		return retval;
-	retval = c28x_irscan(target, &c28x->ir_mem_read16);
-	if (retval != ERROR_OK)
-		return retval;
-	retval = c28x_drscan(target, 48, word_addr, &in);
+	retval = c28x_scan_read_command(target, C28X_IR_SYS_ACC_R16,
+		c28x_mu_address(C28X_MU_MUCYC_DATA, word_addr), &data);
 	if (retval != ERROR_OK)
 		return retval;
 
-	*value = (uint16_t)(in >> 32);
+	*value = (uint16_t)data;
 	return ERROR_OK;
 }
 
 static int c28x_transport_write_mem16(struct target *target, uint32_t word_addr,
 		uint16_t value)
 {
-	struct c28x_common *c28x = target_to_c28x(target);
-	uint64_t packet = (uint64_t)word_addr | ((uint64_t)value << 32);
 	int retval;
 
 	retval = c28x_transport_required(target, "16-bit memory write");
 	if (retval != ERROR_OK)
 		return retval;
-	retval = c28x_irscan(target, &c28x->ir_mem_write16);
-	if (retval != ERROR_OK)
-		return retval;
-	return c28x_drscan(target, 48, packet, NULL);
+	return c28x_scan_write_command(target, C28X_IR_SYS_ACC_W16,
+		c28x_mu_address(C28X_MU_MUCYC_DATA, word_addr), value);
 }
 
 static int c28x_core_reg_get(struct reg *reg)
@@ -670,22 +903,27 @@ static int c28x_poll(struct target *target)
 	uint32_t status = 0;
 	int retval;
 
-	if (!c28x || !c28x->transport_enabled || !c28x->ir_status.valid)
+	if (!c28x || !c28x->transport_enabled)
 		return ERROR_OK;
 
 	retval = c28x_scan_status(target, &status);
 	if (retval != ERROR_OK)
 		return retval;
 
-	if (status & c28x->status_halt_mask) {
+	switch ((status & C28X_SSR_RSM_MASK) >> C28X_SSR_RSM_SHIFT) {
+	case 0:
 		target->state = TARGET_HALTED;
 		target->debug_reason = DBG_REASON_DBGRQ;
-	} else if (status & c28x->status_run_mask) {
+		break;
+	case 2:
+	case 3:
 		target->state = TARGET_RUNNING;
 		target->debug_reason = DBG_REASON_NOTHALTED;
-	} else {
+		break;
+	default:
 		target->state = TARGET_UNKNOWN;
 		target->debug_reason = DBG_REASON_UNDEFINED;
+		break;
 	}
 
 	return ERROR_OK;
@@ -711,9 +949,22 @@ static int c28x_halt(struct target *target)
 	retval = c28x_transport_required(target, "halt");
 	if (retval != ERROR_OK)
 		return retval;
-	retval = c28x_write_pulse(target, &c28x->ir_halt);
+	retval = c28x_execute_directive(target, C28X_MF0_EXE_HALT, false);
 	if (retval != ERROR_OK)
 		return retval;
+
+	for (unsigned int attempt = 0; attempt < 32; attempt++) {
+		uint32_t status = 0;
+		retval = c28x_scan_status(target, &status);
+		if (retval != ERROR_OK)
+			return retval;
+		if ((status & C28X_SSR_RSM_MASK) == 0)
+			break;
+		if (attempt == 31) {
+			LOG_ERROR("C28x did not enter halt state (SSR=0x%08" PRIx32 ")", status);
+			return ERROR_FAIL;
+		}
+	}
 
 	target->state = TARGET_HALTED;
 	target->debug_reason = DBG_REASON_DBGRQ;
@@ -745,7 +996,7 @@ static int c28x_resume(struct target *target, bool current, target_addr_t addres
 			return retval;
 	}
 
-	retval = c28x_write_pulse(target, &c28x->ir_resume);
+	retval = c28x_execute_directive(target, C28X_MF0_EXE_COND, true);
 	if (retval != ERROR_OK)
 		return retval;
 
@@ -777,7 +1028,7 @@ static int c28x_step(struct target *target, bool current, target_addr_t address,
 			return retval;
 	}
 
-	retval = c28x_write_pulse(target, &c28x->ir_step);
+	retval = c28x_execute_directive(target, C28X_MF0_EXE_STEP, false);
 	if (retval != ERROR_OK)
 		return retval;
 
@@ -1096,12 +1347,21 @@ static int c28x_examine(struct target *target)
 	if (!target->tap)
 		return ERROR_FAIL;
 
-	if (c28x && c28x->transport_enabled && c28x->ir_idcode.valid) {
-		int retval = c28x_scan_idcode(target, &idcode);
-		if (retval != ERROR_OK)
-			return retval;
-		LOG_INFO("C28x TAP IDCODE: 0x%08" PRIx32, idcode);
+	if (!c28x)
+		return ERROR_FAIL;
+
+	if (!c28x->transport_enabled) {
+		LOG_ERROR("C28x SPRUF82 scan transport is disabled");
+		return ERROR_FAIL;
 	}
+
+	int retval = c28x_debug_connect(target);
+	if (retval != ERROR_OK)
+		return retval;
+	retval = c28x_scan_status(target, &idcode);
+	if (retval != ERROR_OK)
+		return retval;
+	LOG_INFO("C28x debug connected, SSR: 0x%08" PRIx32, idcode);
 
 	target_set_examined(target);
 	return ERROR_OK;
@@ -1139,7 +1399,7 @@ static int c28x_target_create(struct target *target)
 	c28x->status_run_mask = C28X_STATUS_RUN_MASK_DEFAULT;
 	c28x->status_dr_bits = C28X_STATUS_DR_BITS_DEFAULT;
 	c28x->raw_data_dr_bits = C28X_RAW_DATA_DR_BITS_DEFAULT;
-	c28x->transport_enabled = false;
+	c28x->transport_enabled = true;
 	c28x->ir_bypass.valid = true;
 	c28x->ir_bypass.value = 0xffffffff;
 
@@ -1486,22 +1746,30 @@ COMMAND_HANDLER(c28x_handle_status_format_command)
 COMMAND_HANDLER(c28x_handle_raw_ir_command)
 {
 	struct target *target = get_current_target(CMD_CTX);
-	uint32_t value;
-	uint8_t out[DIV_ROUND_UP(32, 8)] = { 0 };
+	uint64_t value;
+	uint8_t out[DIV_ROUND_UP(C28X_IR_LEN, 8)] = { 0 };
+	uint8_t in[DIV_ROUND_UP(C28X_IR_LEN, 8)] = { 0 };
 
 	if (!target || !target->tap)
 		return ERROR_FAIL;
 	if (CMD_ARGC != 1)
 		return ERROR_COMMAND_SYNTAX_ERROR;
 
-	COMMAND_PARSE_NUMBER(u32, CMD_ARGV[0], value);
+	COMMAND_PARSE_NUMBER(u64, CMD_ARGV[0], value);
 	struct scan_field field = {
 		.num_bits = target->tap->ir_length,
 		.out_value = out,
+		.in_value = in,
 	};
-	buf_set_u32(out, 0, field.num_bits, value);
-	jtag_add_ir_scan(target->tap, &field, TAP_IDLE);
-	return jtag_execute_queue();
+	buf_set_u64(out, 0, field.num_bits, value);
+	jtag_add_ir_scan_noverify(target->tap, &field, TAP_IDLE);
+	jtag_add_runtest(16, TAP_IDLE);
+	int retval = jtag_execute_queue();
+	if (retval != ERROR_OK)
+		return retval;
+
+	command_print(CMD, "0x%010" PRIx64, buf_get_u64(in, 0, field.num_bits));
+	return ERROR_OK;
 }
 
 COMMAND_HANDLER(c28x_handle_raw_dr_command)

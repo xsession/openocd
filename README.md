@@ -17,16 +17,19 @@ programmer support developed for the `xsession/openocd` fork.
   - TMS320F28M35x
   - TMS320F28069
   - TMS320F280049
-- XDS100v2 and XDS100v3 FTDI adapter configurations.
+- XDS100v2 and XDS100v3 FTDI adapter configurations, including an experimental
+  XDS100v2 SWD resistor-wiring configuration.
 - Existing XDS110 support retained.
-- MSPM0C1103 target and board configurations, including XDS110 and CMSIS-DAP
-  launch paths.
+- MSPM0C1103 and MSPM0C1104 target configurations, with MSPM0C1103
+  XDS110/CMSIS-DAP board files and an experimental MSPM0C1104 XDS100v2
+  launch path.
 
 See:
 
 - [`docs/targets/ti_tms320_family_support.md`](docs/targets/ti_tms320_family_support.md)
 - [`docs/targets/ti_c2000_support.md`](docs/targets/ti_c2000_support.md)
 - [`docs/targets/ti_mspm0c1103.md`](docs/targets/ti_mspm0c1103.md)
+- [`docs/targets/ti_mspm0c1104.md`](docs/targets/ti_mspm0c1104.md)
 
 ### Microchip programmers
 

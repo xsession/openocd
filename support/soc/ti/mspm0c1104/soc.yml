@@ -1,0 +1,19 @@
+name: MSPM0C1104
+vendor: ti
+family: MSPM0
+status: experimental
+architecture:
+  - ARM Cortex-M0+
+debug:
+  transport: swd
+runtime_files:
+  target: tcl/target/ti/mspm0c1104.cfg
+docs:
+  - docs/targets/ti_mspm0c1104.md
+validation:
+  config_load: passed
+  real_hardware_attach: pending
+  flash: pending
+notes:
+  - Flash geometry is probed by the generic MSPM0 flash driver.
+  - XDS100v2 use requires the experimental SWD resistor-wiring path.

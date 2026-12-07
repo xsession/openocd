@@ -170,6 +170,7 @@ RUN chmod +x /usr/local/bin/prepare-openocd-source /usr/local/bin/patch-jimtcl-m
 
 RUN set -eux; \
     src="$(prepare-openocd-source /src/openocd)"; \
+    python3 /usr/local/bin/patch-jimtcl-mingw-aio "${src}/externals/jimtcl"; \
     cd "${src}"; \
     cmake -S . -B build \
       -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64-toolchain.cmake \

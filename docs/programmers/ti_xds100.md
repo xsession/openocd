@@ -8,15 +8,33 @@ this fork.
 | Item | Status |
 | --- | --- |
 | Backend | Existing OpenOCD `ftdi` adapter driver |
-| Transport | JTAG |
+| Transport | JTAG; experimental SWD with XDS100v2 resistor wiring |
 | XDS100v2 config | `interface/ti/xds100v2.cfg` |
+| XDS100v2 experimental SWD config | `interface/ti/xds100v2-swd.cfg` |
 | XDS100v3 config | `interface/ti/xds100v3.cfg` |
 | Auto config | `interface/ti/xds100.cfg` |
 | Windows package helpers | `openocd-xds100v2.cmd`, `openocd-xds100v3.cmd` |
 | Linux permissions | `contrib/99-openocd-xds100.rules` |
 
 XDS100v2 and XDS100v3 are FTDI/MPSSE probes.  OpenOCD claims FTDI interface
-`MI_00` for JTAG and leaves `MI_01` available for UART/auxiliary use.
+`MI_00` for debug and leaves `MI_01` available for UART/auxiliary use.
+
+## Experimental XDS100v2 SWD
+
+`interface/ti/xds100v2-swd.cfg` uses the FTDI/MPSSE SWD backend through the
+XDS100v2 TCK/TDI/TDO paths. It requires external target-side wiring: TCK to
+SWCLK, TDO directly to SWDIO, and TDI through a 220-470 ohm series resistor to
+SWDIO. TMS is not used. This is an experimental electrical workaround, not a
+TI-supported XDS100v2 operating mode.
+
+The first user of this path is MSPM0C1104:
+
+```text
+board/ti/mspm0c1104-xds100v2.cfg
+```
+
+See [MSPM0C1104 support](../targets/ti_mspm0c1104.md) for the full wiring,
+LaunchPad isolation, validation, and troubleshooting notes.
 
 ## Windows Driver Binding
 

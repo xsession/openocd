@@ -51,10 +51,10 @@ function classify(device: RawUsbDevice): Classification | undefined {
   if (vid === '0403' && pid === 'a6d0') {
     return {
       name: 'Texas Instruments XDS100v2',
-      transport: 'JTAG',
+      transport: 'JTAG; experimental SWD',
       confidence: 'high',
-      configs: ['ti/xds100v2.cfg', 'ti/xds100.cfg'],
-      notes: ['USB PID A6D0 identifies the XDS100v2 probe family.', 'FTDI channel A is the debug port; channel B is auxiliary/UART.']
+      configs: ['ti/xds100v2.cfg', 'ti/xds100.cfg', 'ti/xds100v2-swd.cfg'],
+      notes: ['USB PID A6D0 identifies the XDS100v2 probe family.', 'FTDI channel A is the debug port; channel B is auxiliary/UART.', 'ti/xds100v2-swd.cfg requires external TDI/TDO-to-SWDIO resistor wiring.']
     };
   }
   if (vid === '0403' && pid === 'a6d1') {
