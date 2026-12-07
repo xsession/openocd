@@ -59,6 +59,7 @@
 
 #define C28X_DC_STRBS_DCONID     0xaau
 #define C28X_DC_STRBS_CJXSM      (1u << 15)
+#define C28X_DC_STRBS_CFXSM      (1u << 14)
 #define C28X_DC_STRBS_CRDY_ACT   (1u << 13)
 #define C28X_DC_STRBS_CRES_ACT   (1u << 12)
 #define C28X_DC_STRBS_CCLK_ACT   (1u << 11)
@@ -68,6 +69,7 @@
 #define C28X_MF0_DINT            (1u << 10)
 #define C28X_MF0_QUAL_LD         (1u << 7)
 #define C28X_MF0_CND_MASK_RUDE   (3u << 5)
+#define C28X_MF0_DFR_RESET       0x1fu
 #define C28X_MF0_EXE_HALT        (0u << 8)
 #define C28X_MF0_EXE_STEP        (1u << 8)
 #define C28X_MF0_EXE_COND        (2u << 8)
@@ -490,17 +492,25 @@ static int c28x_irscan_payload(struct target *target, uint8_t opcode,
 
 static int c28x_scan_write(struct target *target, uint8_t opcode, uint32_t payload);
 
-static int c28x_scan_readback(struct target *target, uint32_t payload,
-		uint32_t *data, uint8_t *msr_out)
+static int c28x_scan_force_jxsm_ready(struct target *target)
 {
-	uint8_t msr = 0;
-	int retval = c28x_irscan_payload_ex(target, C28X_IR_SYS_ACC_RDATA,
-		payload, data, &msr);
+	/* SPRUF82: CJXSM forces the JXSM back to its ready state and clears
+	 * itself, but CFXSM latches the FXSM into FX_RDY and must be written
+	 * back with a zero to release the hold.  Both state machines wedge in
+	 * their intermediate states (FX_RDY=0, JX_RDY=0 in SSR) if a scan is
+	 * interrupted or a memory-unit command is accepted while the CPU is in
+	 * EXE_CONT, so recovery requires the full assert-then-release pair. */
+	int retval = c28x_scan_write(target, C28X_IR_DC_STRBS,
+		C28X_DC_STRBS_CJXSM | C28X_DC_STRBS_CFXSM |
+		C28X_DC_STRBS_CRDY_ACT | C28X_DC_STRBS_CRES_ACT |
+		C28X_DC_STRBS_CCLK_ACT | C28X_DC_STRBS_CTLR_ACT |
+		C28X_DC_STRBS_DCONID);
 	if (retval != ERROR_OK)
 		return retval;
-	if (msr_out)
-		*msr_out = msr;
-	return ERROR_OK;
+	return c28x_scan_write(target, C28X_IR_DC_STRBS,
+		C28X_DC_STRBS_CJXSM | C28X_DC_STRBS_CRDY_ACT |
+		C28X_DC_STRBS_CRES_ACT | C28X_DC_STRBS_CCLK_ACT |
+		C28X_DC_STRBS_CTLR_ACT | C28X_DC_STRBS_DCONID);
 }
 
 /* SYS_ACC_R with zz=11 is the passive readback form.  The MSR captured by
@@ -514,14 +524,29 @@ static int c28x_scan_read_command(struct target *target, uint8_t opcode,
 	uint8_t msr = 0;
 	int retval;
 
-	for (unsigned int attempt = 0; attempt < 8; attempt++) {
-		retval = c28x_scan_write(target, opcode, address);
+	/* Hardware-validated protocol (F28M35x, XDS100v2):
+	 * - Every scan of the same SYS_ACC_R opcode reissues the read when the
+	 *   memory unit accepts it, so one read command leaves a trailing
+	 *   in-flight read behind.  That stale result surfaces in the first
+	 *   captures of the NEXT read operation.
+	 * - A memory-unit result can only be captured while IR still holds a
+	 *   SYS_ACC_R class opcode (scanning BYPASS reverts capture to SSR),
+	 *   so readback must reuse the read opcode itself.  This is harmless:
+	 *   all scans in one operation are the identical idempotent read.
+	 * - Foreign (stale) data is guaranteed to surface within three scans
+	 *   of the previous operation.  Discard all memory-word captures in
+	 *   that drain window; any DTYPE=001 capture afterwards is necessarily
+	 *   this operation's data.  CFAIL in MSR just means the scan-in command
+	 *   was rejected while the unit was busy; it is not fatal.
+	 */
+	for (unsigned int attempt = 0; attempt < 12; attempt++) {
+		if (attempt == 6)
+			c28x_scan_force_jxsm_ready(target);
+		retval = c28x_irscan_payload_ex(target, opcode, address,
+				&value, &msr);
 		if (retval != ERROR_OK)
 			return retval;
-		retval = c28x_scan_readback(target, address, &value, &msr);
-		if (retval != ERROR_OK)
-			return retval;
-		if (!(msr & 1) && ((msr >> 3) & 0x7) == 1) {
+		if (attempt >= 3 && ((msr >> 3) & 0x7) == 1) {
 			*data = value;
 			return ERROR_OK;
 		}
@@ -532,9 +557,11 @@ static int c28x_scan_read_command(struct target *target, uint8_t opcode,
 	return ERROR_FAIL;
 }
 
-/* Data is loaded with SYS_ACC_W zz=11 before the address command.  A second
- * zz=11 scan is passive and reports, through the captured MSR, whether the
- * preceding address command was accepted. */
+/* MSR:CFAIL means "the command scanned in while this status was scanned
+ * out will fail because JXSM is not ready" (SPRUF82 3.2.6), so the capture
+ * of the write-address scan itself reports whether that write was accepted.
+ * Data is loaded first with SYS_ACC_W zz=11, then the address scan commits
+ * the write.  On rejection the whole sequence is retried. */
 static int c28x_scan_write_command(struct target *target, uint8_t opcode,
 		uint32_t address, uint32_t data)
 {
@@ -543,13 +570,19 @@ static int c28x_scan_write_command(struct target *target, uint8_t opcode,
 	int retval;
 
 	for (unsigned int attempt = 0; attempt < 8; attempt++) {
-		retval = c28x_scan_write(target, C28X_IR_SYS_ACC_WD, data);
+		if (attempt == 4)
+			c28x_scan_force_jxsm_ready(target);
+		/* The zz=11 data scan can itself be rejected while the memory unit
+		 * is still busy with a previous operation; in that case WD keeps its
+		 * stale value and a subsequent accepted address scan would commit
+		 * garbage.  Both scans must report CFAIL=0 in their own capture. */
+		retval = c28x_irscan_payload_ex(target, C28X_IR_SYS_ACC_WD, data,
+			&captured, &msr);
 		if (retval != ERROR_OK)
 			return retval;
-		retval = c28x_scan_write(target, opcode, address);
-		if (retval != ERROR_OK)
-			return retval;
-		retval = c28x_irscan_payload_ex(target, C28X_IR_SYS_ACC_WD, 0,
+		if (msr & 1)
+			continue;
+		retval = c28x_irscan_payload_ex(target, opcode, address,
 			&captured, &msr);
 		if (retval != ERROR_OK)
 			return retval;
@@ -622,6 +655,12 @@ static int c28x_scan_status(struct target *target, uint32_t *status)
 	retval = c28x_transport_required(target, "status read");
 	if (retval != ERROR_OK)
 		return retval;
+	/* GPSR capture content depends on the IR left behind by the previous
+	 * scan.  The first BYPASS scan re-synchronizes the instruction to
+	 * BYPASS; the second capture is then guaranteed to be the SSR. */
+	retval = c28x_irscan_payload(target, C28X_IR_BYPASS, 0, NULL);
+	if (retval != ERROR_OK)
+		return retval;
 	retval = c28x_irscan_payload(target, C28X_IR_BYPASS, 0, &value);
 	if (retval != ERROR_OK)
 		return retval;
@@ -641,17 +680,16 @@ static int c28x_debug_connect(struct target *target)
 	if (retval != ERROR_OK)
 		return retval;
 
-	/* Reset leaves SYNC_LOSS sticky, and a desynchronized JXSM makes every
-	 * subsequent SYS_ACC command fail with MSR:CFAIL.  Clear the sticky
-	 * synchronization/activity flags and force JXSM back to its ready state.
-	 * DCONID must be rewritten on every DC_STRBS update to stay connected. */
-	retval = c28x_scan_write(target, C28X_IR_LD_MF_REG_0, C28X_MF0_SYNC_LD);
-	if (retval != ERROR_OK)
-		return retval;
-	retval = c28x_scan_write(target, C28X_IR_DC_STRBS,
-		C28X_DC_STRBS_CJXSM | C28X_DC_STRBS_CRDY_ACT |
-		C28X_DC_STRBS_CRES_ACT | C28X_DC_STRBS_CCLK_ACT |
-		C28X_DC_STRBS_CTLR_ACT | C28X_DC_STRBS_DCONID);
+	/* Do NOT write MF_REG_0 here: after reset the CPU free-runs in EXE_CONT,
+	 * which continuously reasserts SYNC_LOSS.  An MF_REG_0 load in that state
+	 * cannot synchronize across the clock domains and wedges JXSM permanently
+	 * (observed on F28M35x hardware: JX_RDY never returns).  The first
+	 * execution-control write must be the halt directive, which also carries
+	 * the qualifier/DFR/sync initialization; see c28x_execute_directive().
+	 * DC_STRBS strobes are safe while running: clear stale activity flags and
+	 * force JXSM back to its ready state.  DCONID must be rewritten on every
+	 * DC_STRBS update to stay connected. */
+	retval = c28x_scan_force_jxsm_ready(target);
 	if (retval != ERROR_OK)
 		return retval;
 
@@ -672,8 +710,8 @@ static int c28x_debug_connect(struct target *target)
 static int c28x_execute_directive(struct target *target, uint32_t directive,
 		bool interrupts_enabled)
 {
-	uint32_t mf0 = C28X_MF0_EXE_LD | C28X_MF0_QUAL_LD |
-		C28X_MF0_CND_MASK_RUDE | directive;
+	uint32_t mf0 = C28X_MF0_SYNC_LD | C28X_MF0_EXE_LD | C28X_MF0_QUAL_LD |
+		C28X_MF0_CND_MASK_RUDE | C28X_MF0_DFR_RESET | directive;
 	if (interrupts_enabled)
 		mf0 |= C28X_MF0_DINT;
 	return c28x_scan_write(target, C28X_IR_LD_MF_REG_0, mf0);
@@ -770,6 +808,8 @@ static int c28x_transport_write_reg(struct target *target, unsigned int regnum,
 		c28x_mu_address(C28X_MU_MUCYC_REGISTER, index), value);
 }
 
+static int c28x_check_really_halted(struct target *target, const char *op);
+
 static int c28x_transport_read_mem16(struct target *target, uint32_t word_addr,
 		uint16_t *value)
 {
@@ -777,6 +817,9 @@ static int c28x_transport_read_mem16(struct target *target, uint32_t word_addr,
 	int retval;
 
 	retval = c28x_transport_required(target, "16-bit memory read");
+	if (retval != ERROR_OK)
+		return retval;
+	retval = c28x_check_really_halted(target, "16-bit memory read");
 	if (retval != ERROR_OK)
 		return retval;
 	retval = c28x_scan_read_command(target, C28X_IR_SYS_ACC_R16,
@@ -897,6 +940,24 @@ static bool c28x_memory_ready(struct target *target)
 	return target->state == TARGET_HALTED;
 }
 
+/* Memory-unit register reads never complete while the CPU pipeline is
+ * running; they are accepted once and then wedge the unit with CFAIL set.
+ * Verify the real run state through SSR before issuing memory-unit work. */
+static int c28x_check_really_halted(struct target *target, const char *op)
+{
+	uint32_t status = 0;
+	int retval = c28x_scan_status(target, &status);
+
+	if (retval != ERROR_OK)
+		return retval;
+	if ((status & C28X_SSR_RSM_MASK) != 0) {
+		LOG_DEBUG("C28x %s requested while CPU not halted (SSR=0x%08" PRIx32 ")",
+			op, status);
+		return ERROR_TARGET_NOT_HALTED;
+	}
+	return ERROR_OK;
+}
+
 static int c28x_poll(struct target *target)
 {
 	struct c28x_common *c28x = target_to_c28x(target);
@@ -912,6 +973,7 @@ static int c28x_poll(struct target *target)
 
 	switch ((status & C28X_SSR_RSM_MASK) >> C28X_SSR_RSM_SHIFT) {
 	case 0:
+	case 1:
 		target->state = TARGET_HALTED;
 		target->debug_reason = DBG_REASON_DBGRQ;
 		break;
@@ -963,6 +1025,14 @@ static int c28x_halt(struct target *target)
 		if (attempt == 31) {
 			LOG_ERROR("C28x did not enter halt state (SSR=0x%08" PRIx32 ")", status);
 			return ERROR_FAIL;
+		}
+		/* The execution-control write is accepted only when JXSM is ready;
+		 * a free-running CPU with sticky SYNC_LOSS can cause the first
+		 * write to be dropped, so reissue it while waiting. */
+		if ((attempt & 3) == 3) {
+			int rc = c28x_execute_directive(target, C28X_MF0_EXE_HALT, false);
+			if (rc != ERROR_OK)
+				return rc;
 		}
 	}
 

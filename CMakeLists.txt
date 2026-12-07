@@ -183,9 +183,15 @@ include(CheckCSourceCompiles)
 check_c_source_compiles("#include <sys/types.h>
 #include <fcntl.h>
 int main(void) { struct flock fl; fl.l_type = 0; return 0; }" HAVE_STRUCT_FLOCK)
-check_c_source_compiles("#include <sys/types.h>
+if(WIN32)
+    # MinGW/MSVCRT mkdir() takes only one argument; the compile probe is
+    # unreliable cross-compiling because mkdir is declared in io.h/direct.h.
+    set(HAVE_MKDIR_ONE_ARG 1)
+else()
+    check_c_source_compiles("#include <sys/types.h>
 #include <sys/stat.h>
 int main(void) { return mkdir(\"/dummy\"); }" HAVE_MKDIR_ONE_ARG)
+endif()
 set(HAVE_LONG_LONG 1)
 set(HAVE_LFS 1)
 
