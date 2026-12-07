@@ -80,6 +80,11 @@ board/ti/tms320f28m35x-xds100v3.cfg
 They are intentionally non-destructive.  They do not define flash banks and do
 not erase, program, unlock, or modify device security state.
 
+The TMS320F28069 XDS100v2 board files use TRST+SRST during JTAG startup.  The
+direct C28x ICEMaker TAP otherwise preserves debug-scan state from the previous
+OpenOCD session and subsequent chain validation can read an SSR-like value
+instead of the device IDCODE.
+
 ## Tested Commands
 
 Validated on Windows on July 21, 2026 with:
