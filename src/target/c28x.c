@@ -573,29 +573,59 @@ static int c28x_scan_write_command(struct target *target, uint8_t opcode,
 	uint8_t msr = 0;
 	int retval;
 
-	for (unsigned int attempt = 0; attempt < 8; attempt++) {
-		if (attempt == 4)
-			c28x_scan_force_jxsm_ready(target);
-		/* The zz=11 data scan can itself be rejected while the memory unit
-		 * is still busy with a previous operation; in that case WD keeps its
-		 * stale value and a subsequent accepted address scan would commit
-		 * garbage.  Both scans must report CFAIL=0 in their own capture. */
+	/* Capture-lag-correct keying: the MSR captured during a DR scan is the
+	 * memory-unit state captured BEFORE this scan's command executes, so
+	 * CFAIL always reports the fate of the PREVIOUS scan-in.  Hardware
+	 * evidence on F28M35x: with single-scan keying every second back-to-back
+	 * write fails because the busy state of the previous commit is mistaken
+	 * for rejection of the current data load.
+	 *
+	 * Both scan phases are idempotent (same data, same address), so scan
+	 * each phase repeatedly until a capture reports the previous scan was
+	 * accepted.  Whether the final scan-in itself is accepted is irrelevant:
+	 * WD/the write were already committed by the preceding scan.
+	 */
+	bool wd_loaded = false;
+	for (unsigned int attempt = 0; attempt < 8 && !wd_loaded; attempt++) {
 		retval = c28x_irscan_payload_ex(target, C28X_IR_SYS_ACC_WD, data,
 			&captured, &msr);
 		if (retval != ERROR_OK)
 			return retval;
-		if (msr & 1)
-			continue;
+		if (attempt > 0 && !(msr & 1))
+			wd_loaded = true;
+	}
+	if (!wd_loaded) {
+		LOG_ERROR("C28x write-data load was not accepted (MSR=0x%02x)", msr);
+		return ERROR_FAIL;
+	}
+
+	bool committed = false;
+	for (unsigned int attempt = 0; attempt < 8 && !committed; attempt++) {
 		retval = c28x_irscan_payload_ex(target, opcode, address,
 			&captured, &msr);
 		if (retval != ERROR_OK)
 			return retval;
-		if (!(msr & 1))
-			return ERROR_OK;
+		if (attempt > 0 && !(msr & 1))
+			committed = true;
+	}
+	if (!committed) {
+		LOG_ERROR("C28x memory-unit write command was not accepted (MSR=0x%02x)", msr);
+		return ERROR_FAIL;
 	}
 
-	LOG_ERROR("C28x memory-unit write command was not accepted (MSR=0x%02x)", msr);
-	return ERROR_FAIL;
+	/* Every accepted memory-unit scan reissues its command, so a committed
+	 * write keeps the unit busy re-executing while the scan chain keeps
+	 * presenting write-class opcodes.  Hardware evidence: without a drain
+	 * every second back-to-back write fails.  Scanning the non-memory BYPASS
+	 * opcode cannot reissue anything, so the in-flight write completes and
+	 * the memory unit goes idle before the next operation. */
+	for (unsigned int drain = 0; drain < 4; drain++) {
+		retval = c28x_irscan_payload_ex(target, C28X_IR_BYPASS, 0,
+			&captured, &msr);
+		if (retval != ERROR_OK)
+			return retval;
+	}
+	return ERROR_OK;
 }
 
 static int c28x_scan_write(struct target *target, uint8_t opcode, uint32_t payload)
