@@ -1,5 +1,5 @@
 {
-    // cortex-debug (marus25.cortex-debug) configurations for a dsPIC30F5011.
+    // cortex-debug (xsession.cortex-debug, "targetCore": "dspic") configurations for a dsPIC30F5011.
     // Copy into .vscode/launch.json and adjust the paths marked below.
     //
     // Tools: pic30-elf-gdb/-objdump/-nm from embeddyn tools/gdb-dspic/build.sh,
@@ -11,10 +11,10 @@
             "type": "cortex-debug",
             "request": "launch",
             "servertype": "openocd",
+            "targetCore": "dspic",                                        // pic30-elf tools, no Cortex-M extras
             "cwd": "${workspaceFolder}",
             "executable": "${workspaceFolder}/build/app.elf",            // XC16 -g ELF
             "armToolchainPath": "/dev/shm/gdb-dspic/inst/bin",            // pic30-elf-gdb, objdump, nm
-            "toolchainPrefix": "pic30-elf",
             "serverpath": "/path/to/openocd",                             // embeddyn OpenOCD build
             "searchDir": ["/path/to/embeddyn/externals/openocd/tcl"],
             "openOCDPreConfigLaunchCommands": [
@@ -29,8 +29,6 @@
                 "monitor mchp_ri4 program mchp.cpu ${workspaceFolder}/build/app.hex verify",
                 "monitor reset halt"
             ],
-            "overrideRestartCommands": ["monitor reset halt"],
-            "overrideResetCommands": ["monitor reset halt"],
             "runToEntryPoint": "main"
         },
         {
@@ -41,11 +39,11 @@
             "type": "cortex-debug",
             "request": "launch",
             "servertype": "external",
+            "targetCore": "dspic",
             "gdbTarget": "localhost:3333",
             "cwd": "${workspaceFolder}",
             "executable": "${workspaceFolder}/build/app.elf",
             "armToolchainPath": "/dev/shm/gdb-dspic/inst/bin",
-            "toolchainPrefix": "pic30-elf",
             "overrideLaunchCommands": ["load"],
             "overrideRestartCommands": [],
             "overrideResetCommands": [],

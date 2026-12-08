@@ -20,8 +20,12 @@ The same tools also work against the Renode dsPIC30F5011 model.
   access, and ICSP image programming.
 - `src/target/mchp_ri4_bridge.c`: dispatches to the dsPIC30F layer when the
   family is `DSPIC30F` or the processor name starts with `dsPIC30F`.
-- `examples/microchip/dspic30f5011-pickit4-debug.cfg`: OpenOCD config.
-- `examples/microchip/dspic30f5011-cortex-debug.launch.json`: VS Code.
+- `tcl/target/dspic30f-ri4.cfg`: any dsPIC30F, PICkit 4 or ICD 4;
+  `tcl/board/microchip/dspic30f5011-pickit4.cfg` and `-icd4.cfg`.
+- `examples/microchip/dspic30f5011-pickit4-debug.cfg`: OpenOCD config
+  (sources the PICkit 4 board file).
+- `examples/microchip/dspic30f5011-cortex-debug.launch.json`: VS Code,
+  with cortex-debug `"targetCore": "dspic"`.
 
 ## Protocol
 

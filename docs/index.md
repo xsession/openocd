@@ -46,6 +46,7 @@ protocol manual remains the upstream-compatible [Texinfo manual](reference/legac
 
 ## Microchip programmers
 
+- [dsPIC support](targets/microchip_dspic_support.md)
 - [PICkit 2/3/4 and ICD 4 integration](programmers/microchip_pickit_icd.md)
 - [Microchip MDB GDB facade](usage/microchip_mdb_gdb_facade.md)
 - [AVRDUDE programmer bridge](programmers/avrdude.md)
