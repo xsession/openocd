@@ -33,6 +33,7 @@ static const struct flash_driver * const flash_drivers[] = {
 	&avr_flash,
 	&bl602_flash,
 	&bluenrgx_flash,
+	&c28x_f28069_flash,
 	&cc23xx_flash,
 	&cc26xx_flash,
 	&cc27xx_flash,

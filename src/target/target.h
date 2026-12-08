@@ -720,6 +720,7 @@ unsigned int target_address_bits(struct target *target);
  * This routine is a wrapper for target->type->data_bits.
  */
 unsigned int target_data_bits(struct target *target);
+unsigned int target_addressable_unit_bytes(struct target *target);
 
 /** Return the *name* of this targets current state */
 const char *target_state_name(const struct target *target);

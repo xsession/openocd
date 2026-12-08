@@ -1497,6 +1497,13 @@ unsigned int target_data_bits(struct target *target)
 	return 32;
 }
 
+unsigned int target_addressable_unit_bytes(struct target *target)
+{
+	if (target->type->addressable_unit_bytes)
+		return target->type->addressable_unit_bytes;
+	return 1;
+}
+
 static int target_profiling(struct target *target, uint32_t *samples,
 			uint32_t max_num_samples, uint32_t *num_samples, uint32_t seconds)
 {

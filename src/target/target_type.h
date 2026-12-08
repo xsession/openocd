@@ -31,6 +31,11 @@ struct target_type {
 	 */
 	const char *name;
 
+	/* Host bytes per smallest target-addressable memory unit; zero means one.
+	 * Most targets are byte-addressable.  C28x uses 16-bit word addressing.
+	 */
+	unsigned int addressable_unit_bytes;
+
 	/* poll current target status */
 	int (*poll)(struct target *target);
 	/* Invoked only from target_arch_state().

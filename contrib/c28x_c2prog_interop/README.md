@@ -1,0 +1,144 @@
+# C28x / C2Prog interoperability project
+
+This directory is an editable reverse-engineering and validation workspace for
+making OpenOCD's C28x backend interoperate with CodeSkin C2Prog's `c2p-gdb`
+client and, where useful, with the GDB remote serial protocol (RSP) behavior of
+`c2p-gdb-server`.
+
+The immediate target is the TMS320F28069 on an XDS100v2, but the protocol facts
+here apply to most classic C28x parts.
+
+## Provenance and redistribution boundary
+
+C2Prog is proprietary CodeSkin software.  The extracted installer, shared Lua
+recipes, manual text, target definitions, flash kernels, DLLs, and executables
+are **not** copied into this repository.  The material in this directory is an
+independently written interoperability description based on documented behavior
+and observed RSP traffic.  Do not upstream extracted C2Prog assets.
+
+Local extraction/test artifacts used during this work are under `.build/` and
+are intentionally not part of the editable project:
+
+- `.build/c2prog_win/` - extracted Windows C2Prog 2.5.2 tree
+- `.build/c2prog_extract/` - extracted Linux package tree
+- `.build/c2p-*` - captured client/server test output
+- `.build/*tap*.log` - raw RSP proxy logs
+
+## Current validation status
+
+Validated against the live TMS320F28069/XDS100v2 hardware through OpenOCD:
+
+- `c2p-gdb` connects to OpenOCD's RSP server on port 3333.
+- Register reads and writes work, including PC, RPC, ACC, SP, and XAR registers.
+- C28x word-addressed memory reads and writes work in byte-stream RSP packets.
+- Long memory reads preserve word order.
+- `gdb.run_to()` works using a software ESTOP0 breakpoint in RAM.
+- `gdb.step()` advances the C28x PC correctly.
+- The RAM test restores memory and registers afterward.
+- `gdb.status()` works when OpenOCD provides the `status-json` monitor command.
+- Hardware breakpoints through `Z1` halt at the requested C28x word address and
+  return `T05`.
+- Write/read watchpoints through `Z2`/`Z3` return `T05watch:...;` and
+  `T05rwatch:...;` stop replies.
+- The shipped `status_28x.lua` recipe runs against live OpenOCD: it identifies
+  the F2806x family, reads PARTID/CLASSID/REVID, and reports the CSM lock
+  state.  OpenOCD reports the configuration as `28069,67,66_JTAG`.
+
+Validated against C2Prog's built-in simulator (`sim`):
+
+- The reference server target XML is `tms320c28xx` with 20 GDB registers.
+- PC and RPC are architectural 24-bit values transferred as 32-bit registers.
+- The reference server exposes a memory map for F28069 flash.
+- The reference server uses legacy `c`/`s`; it does not advertise `vCont`.
+- `run_to` is implemented by the client as `Z0`, `c`, `z0`; Ctrl-C interrupts
+  an outstanding continue.
+- Watchpoints use standard `Z2`/`z2` packets for write watchpoints.
+
+## Experimental Cortex-Debug compatibility shim
+
+`scripts/c28x_i386_rsp_proxy.py` is an experimental RSP proxy that presents a
+small i386-shaped register model to stock `gdb-multiarch` while forwarding the
+real operations to OpenOCD's C28x server.  It exists only because mainstream
+GDB has no TMS320C28x architecture support and cannot consume TI COFF `.out`
+files.  The shim is useful for low-level Cortex-Debug run control, memory,
+register access, monitor flash commands, and hardware breakpoints.  It is not
+source-level C28x debugging: disassembly is i386 garbage, TI COFF DWARF/line
+information is unavailable, and stack unwinding is not meaningful.
+
+The validated setup uses:
+
+- OpenOCD on `127.0.0.1:3333`
+- the proxy on `127.0.0.1:3334`
+- `gdb-multiarch` with `set osabi none` before `target-select`
+- a symbol-only i386 ELF generated from `nm2000` output for the TI `.out`
+
+Live validation stopped exactly at the bootloader `START` hardware breakpoint
+(`0x3dd185`) after setting the real C28x PC to `_c_int00` (`0x3dd15b`).
+Software breakpoint requests are rewritten to hardware breakpoint requests
+because flash cannot be patched.  Only the two classic analysis units exist.
+`start_cortex_debug_servers.py` starts OpenOCD and the proxy when needed.
+
+## Layout
+
+- `rsp_c28x_notes.md` - detailed protocol findings and OpenOCD integration map
+- `scripts/c2p_live_test.lua` - non-destructive live RAM/run-control test
+- `scripts/rsp_tap_proxy.py` - TCP RSP tap proxy for packet captures
+- `scripts/dump_rsp_reference.py` - dump qSupported/XML/memory-map/status
+- `scripts/query_statusjson.py` - decode `monitor status-json` output
+- `scripts/native_vflash_test.py` - memory-map and optional sector roundtrip validator
+- `scripts/c28x_i386_rsp_proxy.py` - experimental i386-shaped GDB compatibility proxy
+- `scripts/start_cortex_debug_servers.py` - start OpenOCD plus the compatibility proxy
+
+## Running the live test
+
+Start OpenOCD for the F28069 board:
+
+```sh
+openocd -s tcl -f board/ti/tms320f28069-xds100v2.cfg -c init -c 'halt 3000'
+```
+
+Then run the Windows C2Prog client against it:
+
+```sh
+c2p-gdb.exe script --port 3333 --timeout 10000 --json \
+  contrib/c28x_c2prog_interop/scripts/c2p_live_test.lua
+```
+
+Expected high-level result fields include:
+
+```json
+{"ok":true,"hit":true,"pc_at_bp":1027,"pc_after_step":1028}
+```
+
+`1027` and `1028` are decimal word addresses `0x403` and `0x404`.
+
+To capture packets, put the tap proxy between the client and OpenOCD:
+
+```sh
+python scripts/rsp_tap_proxy.py 3335 3333 rsp-openocd.log
+c2p-gdb.exe script --port 3335 --json scripts/c2p_live_test.lua
+```
+
+## Integration state in this OpenOCD tree
+
+Implemented in `src/target/c28x.c` as part of this work:
+
+- GDB architecture string defaults to `tms320c28xx`.
+- GDB register layout follows the C2Prog/TI 20-register description.
+- PC and RPC are transferred as 32-bit values.
+- RPTC remains a monitor register but is not exposed in the GDB layout because
+  no verified scan index exists for it and the reference description omits it.
+- A top-level `status-json` monitor command emits the machine-readable status
+  object expected by `c2p-gdb`.
+- A native `c28x_f28069` flash bank exposes the F28069 memory map and the
+  standard `vFlashErase`/`vFlashWrite`/`vFlashDone` programming path.
+- Classic analysis-unit hardware breakpoints and read/write watchpoints are
+  programmed through the memory-mapped WP0/WP1 analysis registers.
+- OpenOCD reports the F28069 configuration as `28069,67,66_JTAG` for the C2Prog
+  recipe family selection.
+
+Still open:
+
+- ERAD watchpoint/breakpoint programming on parts that have ERAD
+- combined access watchpoints and address+data-qualified watchpoints
+- source-level ELF/symbol workflow validation with a real C28x application

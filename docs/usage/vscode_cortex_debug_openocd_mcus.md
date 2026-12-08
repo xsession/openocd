@@ -72,9 +72,14 @@ one Cortex-Debug attach configuration per GDB port
 
 For heterogeneous devices such as F28M35x, the Cortex-M3 session can use
 `arm-none-eabi-gdb`; the C28x session must use a C28x-capable GDB if one is
-available. If the installed TI toolchain does not provide GDB for C28x, keep
-using CCS or another TI-capable debugger for that core while OpenOCD bring-up
-continues.
+available. Mainstream GDB does not provide TMS320C28x support. As a limited
+experiment, `contrib/c28x_c2prog_interop/scripts/c28x_i386_rsp_proxy.py` can
+sit between Cortex-Debug and OpenOCD and present an i386-shaped register model
+to `gdb-multiarch`. This supports low-level run control, memory/register
+access, monitor flash commands, and hardware breakpoints after `set osabi
+none`, but it does not provide C28x disassembly, TI COFF line information, or
+meaningful stack unwinding. Use CCS/CCStudio or another TI-capable debugger for
+real source-level C28x debugging.
 
 ## Extension Snippets
 
@@ -102,13 +107,13 @@ peripheral reads use the target architecture's address step:
 }
 ```
 
-Use `1` for byte-addressed targets such as ARM Cortex-M and AVR. Use `2` for
-16-bit word-addressed targets such as TI C2000 C28x and Microchip dsPIC/PIC24.
+Use `1` for byte-addressed targets such as ARM Cortex-M and AVR. The correct
+setting for a word-addressed target depends on the OpenOCD backend's remote
+address convention. The C28x backend accepts C28x word addresses directly in
+RSP packets, so use `1` for C28x and keep SVD/map addresses in the word units
+printed by the C2000 linker. Backends that instead expose a byte-expanded
+memory model require `2`.
 
-Cortex-Debug still talks to GDB/OpenOCD in bytes internally. This setting scales
-addresses at the debug-adapter boundary, so a displayed C28x or dsPIC address
-of `0x1000` maps to byte address `0x2000` when OpenOCD performs the actual
-memory read. The legacy Cortex-Debug memory dump also groups 16-bit sessions as
-word cells. The peripheral viewer receives the same debug session and SVD
-context; keep generated SVD addresses in the same target address units selected
-by `memoryAddressUnitBytes`.
+For C28x, memory payload bytes are only a transfer encoding: each pair of
+little-endian RSP bytes represents one 16-bit target word. Do not double the
+word address before sending an RSP memory or breakpoint packet to OpenOCD.
