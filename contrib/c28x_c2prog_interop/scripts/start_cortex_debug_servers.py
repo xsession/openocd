@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Start the OpenOCD F28069 server and i386-compatible RSP proxy if needed."""
+"""Start the OpenOCD F28069 server and GDB-compatible RSP proxy if needed."""
 import os, socket, subprocess, sys, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 OPENOCD = ROOT / '.build' / 'cmake-native' / 'openocd.exe'
-PROXY = ROOT / 'contrib' / 'c28x_c2prog_interop' / 'scripts' / 'c28x_i386_rsp_proxy.py'
+PROXY = ROOT / 'contrib' / 'c28x_c2prog_interop' / 'scripts' / 'c28x_gdb_rsp_proxy.py'
 BUILD = ROOT / '.build'
 
 def port_open(port):
@@ -43,9 +43,9 @@ def main():
             print('OpenOCD did not open port 3333; see .build/f28069-cortex-debug-server.log', file=sys.stderr); return 3
     if not port_open(3334):
         cmd = [sys.executable, str(PROXY), '--listen', '127.0.0.1:3334', '--upstream', '127.0.0.1:3333']
-        detached(cmd, 'c28x-i386-rsp-proxy.log')
+        detached(cmd, 'c28x-gdb-rsp-proxy.log')
         if not wait_port(3334):
-            print('RSP proxy did not open port 3334; see .build/c28x-i386-rsp-proxy.log', file=sys.stderr); return 4
+            print('RSP proxy did not open port 3334; see .build/c28x-gdb-rsp-proxy.log', file=sys.stderr); return 4
     print('F28069 debug servers ready: OpenOCD 3333, compatibility proxy 3334')
     return 0
 

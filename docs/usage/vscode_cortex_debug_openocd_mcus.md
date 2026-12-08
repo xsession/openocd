@@ -11,7 +11,7 @@ own the probe and target setup, then attach Cortex-Debug through
 | --- | --- | --- | --- |
 | PIC/dsPIC through PICkit 4 RI4 | External attach | PIC/dsPIC-capable GDB | `svd/microchip/*.svd` |
 | AVR through native OpenOCD target support | External attach | `avr-gdb` | Optional or none |
-| TI C2000 C28x | External attach | C28x-capable GDB | `svd/ti/tms320f*.svd` |
+| TI C2000 C28x | Managed OpenOCD wrapper or external attach | `gdb-multiarch` plus the RV32 compatibility proxy | `svd/ti/tms320f*.svd` |
 | Mixed or multi-core MCU | One external attach per OpenOCD GDB port | One GDB per core ISA | One SVD per core |
 
 Cortex-Debug's built-in `openocd` server mode is still best for ordinary
@@ -71,15 +71,14 @@ one Cortex-Debug attach configuration per GDB port
 ```
 
 For heterogeneous devices such as F28M35x, the Cortex-M3 session can use
-`arm-none-eabi-gdb`; the C28x session must use a C28x-capable GDB if one is
-available. Mainstream GDB does not provide TMS320C28x support. As a limited
-experiment, `contrib/c28x_c2prog_interop/scripts/c28x_i386_rsp_proxy.py` can
-sit between Cortex-Debug and OpenOCD and present an i386-shaped register model
-to `gdb-multiarch`. This supports low-level run control, memory/register
-access, monitor flash commands, and hardware breakpoints after `set osabi
-none`, but it does not provide C28x disassembly, TI COFF line information, or
-meaningful stack unwinding. Use CCS/CCStudio or another TI-capable debugger for
-real source-level C28x debugging.
+`arm-none-eabi-gdb`; the C28x session cannot use a native C28x GDB because
+mainstream GDB does not provide TMS320C28x support. The experimental
+`contrib/c28x_c2prog_interop/scripts/c28x_gdb_rsp_proxy.py` therefore sits
+between Cortex-Debug and OpenOCD and presents an RV32-shaped register model to
+`gdb-multiarch`. This supports run control, memory/register access, monitor
+flash commands, hardware breakpoints, and source line information after `set
+osabi none`. It does not provide meaningful C28x disassembly or reliable stack
+unwinding.
 
 For an F28069-specific experimental setup,
 `contrib/c28x_c2prog_interop/scripts/cortex_debug_openocd_wrapper.exe` can be
@@ -89,18 +88,28 @@ allocated by Cortex-Debug, and copies the F28069 SVD into the workspace. This
 removes the need for a manual OpenOCD/proxy pre-launch task.
 
 Linked TI C28x COFF `.out` files often contain standard DWARF sections. Use
-`contrib/c28x_c2prog_interop/scripts/c28x_coff_to_i386_debug_elf.py` to build a
-synthetic i386 ELF containing those sections plus the linker symbols, then use
-that ELF as Cortex-Debug's `executable`. This can provide useful symbols,
-function names, source line tables, and some variable/type information through
-stock `gdb-multiarch`. It is still not complete native C28x debugging: GDB
-disassembles addresses as i386, C28x register DWARF expressions do not map
-cleanly onto i386 registers, and stack unwinding is unreliable.
+`contrib/c28x_c2prog_interop/scripts/c28x_coff_to_gdb_debug_elf.py` to build a
+synthetic RV32 ELF containing those sections plus the linker symbols, then use
+that ELF as Cortex-Debug's `executable`. This provides function names, source
+line tables, file/line breakpoints, and some variable/type information through
+stock `gdb-multiarch`. The validated F28069 bootloader session stopped at
+`main.c:69` on real hardware through Cortex-Debug's debug adapter.
+
+The compatibility workflow is still not native C28x debugging:
+
+- disassembly is RV32 nonsense;
+- stack unwinding is unreliable;
+- variable values depending on C28x register DWARF expressions can be wrong;
+- use `set print frame-arguments none` in the C28x GDB init file so GDB does
+  not implicitly evaluate incompatible frame-argument locations;
+- use LLVM `llvm-objdump`/`llvm-nm` rather than the x86-only msys binutils when
+  reading the RV32 compatibility ELF.
 
 A Cortex-Debug source patch for `"targetCore": "c2000"` is maintained in the
-`externals/cortex-debug` submodule. It prevents Cortex-M-only defaults from
-being applied to C2000 sessions, but it does not replace the required GDB
-compatibility proxy.
+`externals/cortex-debug` submodule. It prevents Cortex-M-only defaults such as
+automatic `monitor halt`/`reset halt` commands and the `arm-none-eabi` toolchain
+assumption from being applied to C2000 sessions, but it does not replace the
+required GDB compatibility proxy.
 
 ## Extension Snippets
 

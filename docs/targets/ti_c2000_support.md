@@ -260,10 +260,14 @@ C2Prog client uses legacy RSP `c`/`s` packets, ESTOP0 software breakpoints, and
 `qRcmd` monitor `status-json`; it does not require a C28x-aware mainstream GDB.
 
 Native flash-bank/vFlash support, classic analysis-unit hardware breakpoints,
-read/write watchpoints, and hiding of patched breakpoint opcodes are implemented
-and hardware-validated.  Remaining interoperability work is validation against
-additional C28x family variants, ERAD-equipped parts, access/address+data
-watchpoints, and source-level ELF/COFF workflows.
+read/write watchpoints, hiding of patched breakpoint opcodes, and an
+experimental Cortex-Debug/RV32 compatibility workflow are implemented and
+hardware-validated.  The compatibility workflow converts TI COFF DWARF into a
+synthetic RV32 ELF and has stopped at real source lines on F28069 hardware,
+but it is not native C28x disassembly, variable-location, or stack-unwind
+support.  Remaining interoperability work is validation against additional
+C28x family variants, ERAD-equipped parts, access/address+data watchpoints,
+and more complete native debugger support.
 
 ## CCS-derived metadata
 

@@ -2,11 +2,12 @@
 """Experimental GDB-shaped RSP proxy for OpenOCD's C28x backend.
 
 This is only a low-level GDB compatibility shim: run control, registers,
-memory, monitor commands, and hardware breakpoints.  The ARM profile is the
-default because fixed-width ARM prologue analysis is much less likely than
-i386 prologue analysis to misinterpret C28x instruction bytes and corrupt
-GDB's frame/PC model.  Neither profile provides real target disassembly or a
-meaningful stack unwind.
+memory, monitor commands, and hardware breakpoints.  The RV32 profile is the
+default because fixed-width/compressed RISC-V prologue analysis is much less
+likely than i386 prologue analysis to misinterpret C28x instruction bytes and
+corrupt GDB's frame/PC model, and because unlike ARM it does not treat odd
+addresses as Thumb-mode symbols.  No profile provides real target disassembly
+or a meaningful stack unwind.
 """
 import argparse, socket, socketserver, threading, time
 
@@ -324,7 +325,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--listen', default='127.0.0.1:3334')
     ap.add_argument('--upstream', default='127.0.0.1:3333')
-    ap.add_argument('--profile', choices=sorted(PROFILES), default='arm')
+    ap.add_argument('--profile', choices=sorted(PROFILES), default='riscv32')
     ap.add_argument('--verbose', action='store_true')
     a = ap.parse_args()
     set_profile(a.profile)

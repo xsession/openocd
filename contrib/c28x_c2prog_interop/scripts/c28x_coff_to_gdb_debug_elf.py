@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Convert a TI C28x COFF executable into an i386 ELF carrying its DWARF data.
+"""Convert a TI C28x COFF executable into a GDB-readable ELF carrying its DWARF data.
 
-The result is not a real i386 program.  It is a debugger container for the
-C28x compatibility proxy: ELF symbols, source line tables, types, and variable
-debug information are preserved where possible, while execution control still
-belongs to the real C28x target behind the proxy.
+The result is not a real program for the selected compatibility architecture.
+It is a debugger container for the C28x compatibility proxy: ELF symbols,
+source line tables, types, and variable debug information are preserved where
+possible, while execution control still belongs to the real C28x target behind
+the proxy.
 """
 import argparse
 import base64
@@ -97,17 +98,17 @@ def extract_debug_sections(ofd, coff, xml_path, out_dir):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('coff', type=existing_file, help='input TI C28x COFF .out')
-    ap.add_argument('output', type=Path, help='output i386 ELF with DWARF sections')
+    ap.add_argument('output', type=Path, help='output compatibility-architecture ELF with DWARF sections')
     ap.add_argument('--ofd2000', type=existing_file, default=TI_BIN / 'ofd2000.exe')
     ap.add_argument('--nm2000', type=existing_file, default=TI_BIN / 'nm2000.exe')
     ap.add_argument('--clang', type=existing_file, default=LLVM_BIN / 'clang.exe')
     ap.add_argument('--ld-lld', type=existing_file, default=LLVM_BIN / 'ld.lld.exe')
     ap.add_argument('--objcopy', type=existing_file, default=LLVM_BIN / 'llvm-objcopy.exe')
     ap.add_argument('--elf-arch', choices=('riscv32', 'arm', 'i386'), default='riscv32',
-                    help='GDB-compatible ELF architecture; arm is preferred because random C28x bytes are less harmful to fixed-width prologue analysis')
+                    help='GDB-compatible ELF architecture; riscv32 is preferred because it avoids ARM odd-address Thumb semantics and is less fragile than i386 prologue analysis')
     ap.add_argument('--keep-work', action='store_true')
     ap.add_argument('--include-frame', action='store_true',
-                    help='keep .debug_frame even though C28x frame register numbers do not map to i386')
+                    help='keep .debug_frame even though C28x frame register numbers do not map to the compatibility architecture')
     args = ap.parse_args()
 
     with tempfile.TemporaryDirectory(prefix='c28x-dwarf-', dir='.') as tmp:
@@ -151,7 +152,7 @@ def main():
                 shutil.rmtree(keep)
             shutil.copytree(work, keep, ignore=shutil.ignore_patterns('*.o'))
 
-    print('C28X-COFF-I386-DWARF-PASS symbols=%d debug_sections=%d output=%s' %
+    print('C28X-COFF-GDB-DWARF-PASS symbols=%d debug_sections=%d output=%s' %
           (len(symbols), len(added), args.output))
     print('added: ' + ' '.join(added))
 

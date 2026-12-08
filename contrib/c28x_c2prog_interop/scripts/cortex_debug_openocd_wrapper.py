@@ -2,7 +2,7 @@
 """Cortex-Debug OpenOCD wrapper for the C28x compatibility proxy.
 
 Cortex-Debug launches this script instead of OpenOCD.  The script starts real
-OpenOCD on a private upstream GDB port, embeds the i386-shaped C28x RSP proxy
+OpenOCD on a private upstream GDB port, embeds the GDB-shaped C28x RSP proxy
 on the port Cortex-Debug allocated, rewrites the readiness output, and copies
 the F28069 SVD into the workspace.
 """
@@ -19,7 +19,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[3]
 OPENOCD = ROOT / '.build' / 'cmake-native' / 'openocd.exe'
-PROXY = ROOT / 'contrib' / 'c28x_c2prog_interop' / 'scripts' / 'c28x_i386_rsp_proxy.py'
+PROXY = ROOT / 'contrib' / 'c28x_c2prog_interop' / 'scripts' / 'c28x_gdb_rsp_proxy.py'
 SVD = ROOT / 'svd' / 'ti' / 'tms320f28069.svd'
 
 
@@ -142,7 +142,7 @@ class KillOnCloseJob:
 
 
 def load_proxy(listen_port, upstream_port):
-    spec = importlib.util.spec_from_file_location('c28x_i386_rsp_proxy', PROXY)
+    spec = importlib.util.spec_from_file_location('c28x_gdb_rsp_proxy', PROXY)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     srv = mod.Server(('127.0.0.1', listen_port), mod.Handler)

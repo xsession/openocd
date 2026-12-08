@@ -56,55 +56,61 @@ Validated against C2Prog's built-in simulator (`sim`):
 
 ## Experimental Cortex-Debug compatibility shim
 
-`scripts/c28x_i386_rsp_proxy.py` is an experimental RSP proxy that presents a
-small i386-shaped register model to stock `gdb-multiarch` while forwarding the
+`scripts/c28x_gdb_rsp_proxy.py` is an experimental RSP proxy that presents a
+small RV32-shaped register model to stock `gdb-multiarch` while forwarding the
 real operations to OpenOCD's C28x server.  It exists only because mainstream
 GDB has no TMS320C28x architecture support and cannot consume TI COFF `.out`
-files.  The shim is useful for low-level Cortex-Debug run control, memory,
-register access, monitor flash commands, and hardware breakpoints.  It is not
-source-level C28x debugging: disassembly is i386 garbage, TI COFF DWARF/line
-information is unavailable, and stack unwinding is not meaningful.
+files.  RV32 is the default compatibility shape because it avoids ARM's
+odd-address Thumb-bit problem and is less fragile than i386 prologue analysis
+when GDB reads foreign C28x instruction bytes.
 
-The validated setup uses:
+The shim supports run control, memory, register access, monitor flash commands,
+and hardware breakpoints.  Software breakpoint requests are rewritten to
+hardware breakpoint requests because flash cannot be patched.  Only the two
+classic analysis units exist.  `start_cortex_debug_servers.py` starts OpenOCD
+and the proxy when needed for the manual/external setup.
 
-- OpenOCD on `127.0.0.1:3333`
-- the proxy on `127.0.0.1:3334`
-- `gdb-multiarch` with `set osabi none` before `target-select`
-- a symbol-only i386 ELF generated from `nm2000` output for the TI `.out`
-
-Live validation stopped exactly at the bootloader `START` hardware breakpoint
-(`0x3dd185`) after setting the real C28x PC to `_c_int00` (`0x3dd15b`).
-Software breakpoint requests are rewritten to hardware breakpoint requests
-because flash cannot be patched.  Only the two classic analysis units exist.
-`start_cortex_debug_servers.py` starts OpenOCD and the proxy when needed.
-
-### TI COFF `.out` symbols and DWARF
+### TI COFF `.out` symbols, DWARF, and source breakpoints
 
 Although mainstream GDB cannot read TI C28x COFF directly, linked TI `.out`
 files often contain standard DWARF sections.  Use
-`scripts/c28x_coff_to_i386_debug_elf.py` to transplant those sections and the
-linker symbols into a synthetic i386 ELF accepted by `gdb-multiarch` and
+`scripts/c28x_coff_to_gdb_debug_elf.py` to transplant those sections and the
+linker symbols into a synthetic RV32 ELF accepted by `gdb-multiarch` and
 Cortex-Debug:
 
 ```sh
-python contrib/c28x_c2prog_interop/scripts/c28x_coff_to_i386_debug_elf.py \
-  path/to/bootloader.out \
-  path/to/bootloader_i386_dwarf.elf
+python contrib/c28x_c2prog_interop/scripts/c28x_coff_to_gdb_debug_elf.py   path/to/bootloader.out   path/to/bootloader_riscv32_dwarf.elf
 ```
 
-This preserves useful function/source line information.  For the validated
-bootloader image, GDB resolved `CanaIsr` to its original C source line and
-listed the source.  This is still a compatibility container rather than a real
-i386 executable: C28x disassembly remains incorrect, DWARF expressions that
-refer to C28x CPU registers can be decoded with wrong i386 register meanings,
-and stack unwinding is not reliable.  `.debug_frame` is therefore omitted by
-default; pass `--include-frame` only for experiments.  Memory-mapped variables
-and line tables are the most dependable parts.
+`--elf-arch arm` and `--elf-arch i386` remain available for experiments, but
+RV32 is the validated default.  `.debug_frame` is omitted by default because
+C28x frame register numbers do not map to the compatibility architecture; pass
+`--include-frame` only for experiments.
+
+This is real file/line breakpoint support, not just symbols.  The validated
+F28069 bootloader flow stopped exactly at `START`/`boot28.asm:187`, then at
+`main`/`bl/bl/src/main.c:69` on live hardware.  Cortex-Debug's debug adapter
+also received the source stop and returned a stack frame naming the original
+`main.c` path.  Memory-mapped variables, global/static data, types, and line
+tables are the most dependable parts.
+
+Important limitations remain:
+
+- disassembly is RV32 nonsense, not C28x instructions;
+- stack unwinding is generally meaningless because C28x and RV32 call/frame
+  conventions differ;
+- DWARF register/location expressions do not describe the RV32 compatibility
+  registers, so some variable values can be wrong or unavailable;
+- set `set print frame-arguments none` in the GDB init file.  Without this,
+  implicit frame-argument evaluation in some runtime-library frames can make
+  `gdb-multiarch` exit while decoding foreign C28x DWARF locations;
+- stepping is instruction-level run control through the proxy, not reliable
+  C28x source-statement stepping.
 
 ### Managed Cortex-Debug OpenOCD mode
 
 `scripts/cortex_debug_openocd_wrapper.exe` lets Cortex-Debug use its normal
-`servertype: "openocd"` flow while still inserting the i386 compatibility
+`servertype: "openocd"` flow while still inserting the RV32 compatibility
 proxy.  Cortex-Debug launches the wrapper with its allocated `gdb_port`; the
 wrapper starts the real OpenOCD on a private upstream port, embeds the proxy on
 Cortex-Debug's port, forwards OpenOCD output, and copies
@@ -115,6 +121,7 @@ A launch configuration uses this shape:
 ```json
 {
   "servertype": "openocd",
+  "targetCore": "c2000",
   "serverpath": "E:/GIT/openocd/contrib/c28x_c2prog_interop/scripts/cortex_debug_openocd_wrapper.exe",
   "configFiles": ["board/ti/tms320f28069-xds100v2.cfg"],
   "searchDir": ["E:/GIT/openocd/tcl"],
@@ -132,15 +139,14 @@ when VS Code stops the debug session.  Its editable source is
 clang, for example:
 
 ```sh
-"C:/Program Files/LLVM/bin/clang.exe" --target=x86_64-pc-windows-msvc \
-  contrib/c28x_c2prog_interop/scripts/cortex_debug_openocd_wrapper_launcher.c \
-  -o contrib/c28x_c2prog_interop/scripts/cortex_debug_openocd_wrapper.exe
+"C:/Program Files/LLVM/bin/clang.exe" --target=x86_64-pc-windows-msvc   contrib/c28x_c2prog_interop/scripts/cortex_debug_openocd_wrapper_launcher.c   -o contrib/c28x_c2prog_interop/scripts/cortex_debug_openocd_wrapper.exe
 ```
 
 The managed mode was validated through Cortex-Debug's debug adapter: it
 launched the wrapper, connected `gdb-multiarch` to the allocated proxy port,
-attached successfully, and stopped on the real halted F28069.  No manual
-OpenOCD/proxy pre-launch task is required for this configuration.
+programmed/attached, continued, and stopped at the `main.c` source breakpoint
+on real hardware.  No manual OpenOCD/proxy pre-launch task is required for this
+configuration.
 
 ## Layout
 
@@ -150,11 +156,11 @@ OpenOCD/proxy pre-launch task is required for this configuration.
 - `scripts/dump_rsp_reference.py` - dump qSupported/XML/memory-map/status
 - `scripts/query_statusjson.py` - decode `monitor status-json` output
 - `scripts/native_vflash_test.py` - memory-map and optional sector roundtrip validator
-- `scripts/c28x_i386_rsp_proxy.py` - experimental i386-shaped GDB compatibility proxy
+- `scripts/c28x_gdb_rsp_proxy.py` - experimental GDB-shaped compatibility proxy
 - `scripts/start_cortex_debug_servers.py` - start OpenOCD plus the compatibility proxy
 - `scripts/cortex_debug_openocd_wrapper.py` - managed Cortex-Debug OpenOCD wrapper/proxy launcher
 - `scripts/cortex_debug_openocd_wrapper_launcher.c` - editable source for the small Windows wrapper executable
-- `scripts/c28x_coff_to_i386_debug_elf.py` - convert TI C28x COFF `.out` symbols/DWARF into a synthetic i386 ELF
+- `scripts/c28x_coff_to_gdb_debug_elf.py` - convert TI C28x COFF `.out` symbols/DWARF into a synthetic GDB-compatible ELF
 
 ## Running the live test
 
@@ -208,4 +214,4 @@ Still open:
 
 - ERAD watchpoint/breakpoint programming on parts that have ERAD
 - combined access watchpoints and address+data-qualified watchpoints
-- source-level ELF/symbol workflow validation with a real C28x application
+- broader validation of the source-level compatibility workflow with additional C28x applications
