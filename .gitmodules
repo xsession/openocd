@@ -10,3 +10,15 @@
 [submodule "externals/open_microchip_tools"]
 	path = externals/open_microchip_tools
 	url = ../open_microchip_tools.git
+[submodule "externals/debug-tracker-vscode"]
+	path = externals/debug-tracker-vscode
+	url = https://github.com/xsession/debug-tracker-vscode.git
+[submodule "externals/memview"]
+	path = externals/memview
+	url = https://github.com/xsession/memview.git
+[submodule "externals/rtos-views"]
+	path = externals/rtos-views
+	url = https://github.com/xsession/rtos-views.git
+[submodule "externals/peripheral-viewer"]
+	path = externals/peripheral-viewer
+	url = https://github.com/xsession/peripheral-viewer.git
