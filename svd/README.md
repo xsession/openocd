@@ -22,24 +22,39 @@ data.
 
 ## Microchip dsPIC
 
-The dsPIC SVD files under `svd/microchip/` were generated from the compressed
-Microchip EDC descriptors in `open_microchip_tools`:
+The dsPIC SVD files under `svd/microchip/` were first generated with
+`dspic-svd` 0.3.0 from these packs:
 
-| SVD | Source pack |
-|---|---|
-| `dspic30f5011.svd` | `Microchip.dsPIC30F_DFP` 1.5.254 |
-| `dspic33fj128mc802.svd` | `Microchip.dsPIC33F-GP-MC_DFP` 1.4.235 |
-| `dspic33fj128mc804.svd` | `Microchip.dsPIC33F-GP-MC_DFP` 1.4.235 |
-| `dspic33ep128gm604.svd` | `Microchip.dsPIC33E-GM-GP-MC-GU-MU_DFP` 1.6.297 |
+| SVD | First source pack | Registers rebuilt from |
+|---|---|---|
+| `dspic30f5011.svd` | `Microchip.dsPIC30F_DFP` 1.5.254 | `dsPIC30F_DFP` 1.4.104 |
+| `dspic33fj128mc802.svd` | `Microchip.dsPIC33F-GP-MC_DFP` 1.4.235 | `dsPIC33F-GP-MC_DFP` 1.3.64 |
+| `dspic33fj128mc804.svd` | `Microchip.dsPIC33F-GP-MC_DFP` 1.4.235 | `dsPIC33F-GP-MC_DFP` 1.3.64 |
+| `dspic33ep128gm604.svd` | `Microchip.dsPIC33E-GM-GP-MC-GU-MU_DFP` 1.6.297 | `dsPIC33E-GM-GP-MC-GU-MU_DFP` 1.4.139 |
 
-The files were generated with `dspic-svd` 0.3.0. They pass its structural SVD
-validator and its Cortex-Debug compatibility validator. The generator is
-Apache-2.0 licensed; the register descriptions remain subject to Microchip's
-pack license and are not relicensed as part of OpenOCD.
+The first generator had these faults:
 
-The local EDC revisions encode some reset values with unknown hexadecimal
-nibbles. Those nibbles are represented as unknown bits in each SVD register's
-reset mask rather than being treated as zero-valued known bits.
+- It read the addresses 0x3E8, 0x3F2, 0x44C and 0x456 as binary numbers, so
+  CAN and DAC registers landed on 0x0008–0x000E, on top of the W registers.
+- Registers that share an address with another one (CAN buffer and filter
+  windows) were dropped. WREG5 and PMDOUT1 were dropped too.
+- Most registers had a single field, and some bit positions were wrong.
+
+`tools/svd/dspic_edc_registers.py` now rebuilds the `<registers>` block of
+each file from the uncompressed EDC `.PIC` file in the device pack. It keeps
+the rest of the SVD:
+
+```sh
+python3 tools/svd/dspic_edc_registers.py \
+  --edc <pack>/edc/DSPIC30F5011.PIC --svd svd/microchip/dspic30f5011.svd
+```
+
+Registers that share an address are marked with `<alternateRegister>`. Field
+positions and widths were checked against the XC16 v2.10 device headers
+(`_<REG>_<FIELD>_POSITION` and `_LENGTH`), with no mismatches. Reset values
+come from the EDC `por` string; bits marked unknown are left out of
+`resetMask`. The register descriptions remain subject to Microchip's pack
+license and are not relicensed as part of OpenOCD.
 
 ## Texas Instruments
 

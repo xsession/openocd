@@ -170,10 +170,9 @@ now treats it as "symbol not found".
 | `pic30-elf-gdb` (patch 0003) | The unwinder stopped at `push RCOUNT` in an interrupt prologue and reported a bogus caller. | It accepts `PUSH f`, `POP f` and `RETFIE`. |
 | Renode GDB server | Memory reads went to the system bus only. The dsPIC core registers mapped at 0x0000–0x0053 and the PSV window at 0x8000 are inside the CPU, so the peripheral viewer failed on the SFR block and `const char *` strings did not display. | The CPU can serve such addresses through `IGdbMemoryView`. The dsPIC model answers for its core registers and for PSV reads. |
 | RTOS Views | False "FreeRTOS detected". | `<error>` evaluation results count as missing symbols. |
+| dsPIC SVD files | The old generator read the addresses 0x3E8, 0x3F2, 0x44C and 0x456 as binary, so CAN registers such as `C2RXM0EIDH` landed on 0x000A in place of WREG5. Registers were missing, and most registers had only one field. | `tools/svd/dspic_edc_registers.py` rebuilds the register list from the EDC file. |
 
 ## Known gaps
 
-- `svd/microchip/dspic30f5011.svd` lists `C2RXM0EIDH` at offset 0x000A, in
-  place of WREG5; the SVD generator mixes up the two entries.
 - Live watch needs a second GDB client, which the Renode GDB server does not
   accept.
