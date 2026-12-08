@@ -38,7 +38,31 @@ example GDB killed while the program runs): the layer pauses the core,
 writes the original instruction back and resumes it. Before, the BREAK
 stayed in flash and the next session reported a duplicate breakpoint.
 
-The same tools also work against the Renode dsPIC30F5011 model.
+The same tools also work against the Renode dsPIC30F5011 model; see
+[dsPIC in VS Code](../usage/vscode_dspic_cortex_debug_tools.md) for a
+walkthrough with screenshots.
+
+### Interrupt handlers
+
+Checked on 2026-12-08 with the same application. A breakpoint inside the
+Timer1 handler (`_T1Interrupt`, 250 µs period) stopped there 10 times out of
+10, at IPL 2. `bt` shows the code the interrupt broke into, and `stepi`
+over `retfie` lands on exactly that frame. `finish` out of the handler
+stops there too. This needed a fix to the pic30 unwinder: XC16 saves
+RCOUNT with `push 0x36` in an interrupt prologue, and the handler ends with
+`pop 0x36` and `retfie`. Before the fix, the unwinder stopped reading the
+prologue at that push and reported a bogus caller frame.
+
+Known limitation: do not put a breakpoint on the instruction after a
+`REPEAT`. This includes `finish` out of a handler that interrupted a
+`REPEAT` loop, for example `repeat w0; nop` in `__delay32`. `finish`
+stops on the repeated instruction. Continuing from there reset the chip
+once; another time it hung the probe, which then dropped off USB. Delete the
+breakpoint and use `stepi` past the loop, or set the breakpoint after it.
+
+The other handlers in that application never ran during the test. Their
+enable bits were off (IEC0 = 0x0088: only T1IE and T3IE were set, and
+T3CON had TON clear). The CAN handler needs traffic on the bus.
 
 ## Files
 

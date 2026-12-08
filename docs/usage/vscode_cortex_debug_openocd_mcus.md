@@ -19,6 +19,10 @@ Cortex-M boards. Use `external` for PIC, AVR, C2000 and heterogeneous devices
 because those sessions need explicit GDB paths, OpenOCD target scripts, and
 sometimes non-ARM reset semantics.
 
+A screenshot walkthrough of a dsPIC session with the peripheral, memory and
+RTOS views, against the Renode dsPIC30F5011 model, is in
+[dsPIC in VS Code](vscode_dspic_cortex_debug_tools.md).
+
 ## Start OpenOCD First
 
 Start exactly one OpenOCD process for one physical probe. For multi-core parts,

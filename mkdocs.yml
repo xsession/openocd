@@ -93,6 +93,7 @@ nav:
       - Microchip MDB facade: usage/microchip_mdb_gdb_facade.md
       - TI C2000 debug findings: usage/tms320f28m35x_debug_findings.md
       - VS Code and Cortex-Debug MCUs: usage/vscode_cortex_debug_openocd_mcus.md
+      - VS Code dsPIC views: usage/vscode_dspic_cortex_debug_tools.md
       - VS Code F28M35x dual core: usage/vscode_f28m35x_dual_core.md
       - XDS100: usage/xds100.md
       - XDS110: usage/xds110.md
