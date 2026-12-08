@@ -81,6 +81,27 @@ none`, but it does not provide C28x disassembly, TI COFF line information, or
 meaningful stack unwinding. Use CCS/CCStudio or another TI-capable debugger for
 real source-level C28x debugging.
 
+For an F28069-specific experimental setup,
+`contrib/c28x_c2prog_interop/scripts/cortex_debug_openocd_wrapper.exe` can be
+used as Cortex-Debug's `serverpath` with `servertype: "openocd"`. The wrapper
+starts real OpenOCD internally, exposes the compatibility proxy on the GDB port
+allocated by Cortex-Debug, and copies the F28069 SVD into the workspace. This
+removes the need for a manual OpenOCD/proxy pre-launch task.
+
+Linked TI C28x COFF `.out` files often contain standard DWARF sections. Use
+`contrib/c28x_c2prog_interop/scripts/c28x_coff_to_i386_debug_elf.py` to build a
+synthetic i386 ELF containing those sections plus the linker symbols, then use
+that ELF as Cortex-Debug's `executable`. This can provide useful symbols,
+function names, source line tables, and some variable/type information through
+stock `gdb-multiarch`. It is still not complete native C28x debugging: GDB
+disassembles addresses as i386, C28x register DWARF expressions do not map
+cleanly onto i386 registers, and stack unwinding is unreliable.
+
+A Cortex-Debug source patch for `"targetCore": "c2000"` is maintained in the
+`externals/cortex-debug` submodule. It prevents Cortex-M-only defaults from
+being applied to C2000 sessions, but it does not replace the required GDB
+compatibility proxy.
+
 ## Extension Snippets
 
 The vendored Cortex-Debug package includes OpenOCD snippets for:

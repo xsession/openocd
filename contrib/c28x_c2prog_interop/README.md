@@ -78,6 +78,70 @@ Software breakpoint requests are rewritten to hardware breakpoint requests
 because flash cannot be patched.  Only the two classic analysis units exist.
 `start_cortex_debug_servers.py` starts OpenOCD and the proxy when needed.
 
+### TI COFF `.out` symbols and DWARF
+
+Although mainstream GDB cannot read TI C28x COFF directly, linked TI `.out`
+files often contain standard DWARF sections.  Use
+`scripts/c28x_coff_to_i386_debug_elf.py` to transplant those sections and the
+linker symbols into a synthetic i386 ELF accepted by `gdb-multiarch` and
+Cortex-Debug:
+
+```sh
+python contrib/c28x_c2prog_interop/scripts/c28x_coff_to_i386_debug_elf.py \
+  path/to/bootloader.out \
+  path/to/bootloader_i386_dwarf.elf
+```
+
+This preserves useful function/source line information.  For the validated
+bootloader image, GDB resolved `CanaIsr` to its original C source line and
+listed the source.  This is still a compatibility container rather than a real
+i386 executable: C28x disassembly remains incorrect, DWARF expressions that
+refer to C28x CPU registers can be decoded with wrong i386 register meanings,
+and stack unwinding is not reliable.  `.debug_frame` is therefore omitted by
+default; pass `--include-frame` only for experiments.  Memory-mapped variables
+and line tables are the most dependable parts.
+
+### Managed Cortex-Debug OpenOCD mode
+
+`scripts/cortex_debug_openocd_wrapper.exe` lets Cortex-Debug use its normal
+`servertype: "openocd"` flow while still inserting the i386 compatibility
+proxy.  Cortex-Debug launches the wrapper with its allocated `gdb_port`; the
+wrapper starts the real OpenOCD on a private upstream port, embeds the proxy on
+Cortex-Debug's port, forwards OpenOCD output, and copies
+`svd/ti/tms320f28069.svd` into `<workspace>/.vscode/tms320f28069.svd`.
+
+A launch configuration uses this shape:
+
+```json
+{
+  "servertype": "openocd",
+  "serverpath": "E:/GIT/openocd/contrib/c28x_c2prog_interop/scripts/cortex_debug_openocd_wrapper.exe",
+  "configFiles": ["board/ti/tms320f28069-xds100v2.cfg"],
+  "searchDir": ["E:/GIT/openocd/tcl"],
+  "serverArgs": ["--workspace", "${workspaceFolder}"],
+  "openOCDLaunchCommands": ["init", "halt 3000"],
+  "memoryAddressUnitBytes": 1,
+  "svdFile": "${workspaceFolder}/.vscode/tms320f28069.svd"
+}
+```
+
+The wrapper executable is a small process supervisor for the Python script.
+Keeping both in a kill-on-close job prevents orphaned OpenOCD/proxy processes
+when VS Code stops the debug session.  Its editable source is
+`scripts/cortex_debug_openocd_wrapper_launcher.c`; rebuild it on Windows with
+clang, for example:
+
+```sh
+"C:/Program Files/LLVM/bin/clang.exe" --target=x86_64-pc-windows-msvc \
+  contrib/c28x_c2prog_interop/scripts/cortex_debug_openocd_wrapper_launcher.c \
+  -o contrib/c28x_c2prog_interop/scripts/cortex_debug_openocd_wrapper.exe
+```
+
+The managed mode was validated through Cortex-Debug's debug adapter: it
+launched the wrapper, connected `gdb-multiarch` to the allocated proxy port,
+attached successfully, and stopped on the real halted F28069.  No manual
+OpenOCD/proxy pre-launch task is required for this configuration.
+
 ## Layout
 
 - `rsp_c28x_notes.md` - detailed protocol findings and OpenOCD integration map
@@ -88,6 +152,9 @@ because flash cannot be patched.  Only the two classic analysis units exist.
 - `scripts/native_vflash_test.py` - memory-map and optional sector roundtrip validator
 - `scripts/c28x_i386_rsp_proxy.py` - experimental i386-shaped GDB compatibility proxy
 - `scripts/start_cortex_debug_servers.py` - start OpenOCD plus the compatibility proxy
+- `scripts/cortex_debug_openocd_wrapper.py` - managed Cortex-Debug OpenOCD wrapper/proxy launcher
+- `scripts/cortex_debug_openocd_wrapper_launcher.c` - editable source for the small Windows wrapper executable
+- `scripts/c28x_coff_to_i386_debug_elf.py` - convert TI C28x COFF `.out` symbols/DWARF into a synthetic i386 ELF
 
 ## Running the live test
 
