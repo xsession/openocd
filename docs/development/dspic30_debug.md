@@ -12,6 +12,32 @@ Status (2026-12-07): verified on a dsPIC30F5011 with a PICkit 4 supplying 5 V:
 - the cortex-debug adapter: launch (programs the chip), breakpoint, scopes,
   watch, next, step out, pause, disconnect.
 
+Re-checked on 2026-12-08 with a production application (about 40 C files,
+CANopen stack, XC16 v2.10 `-g -O1`, ELF of 0.7 MB) through
+`board/microchip/dspic30f5011-pickit4.cfg`:
+- pic30-elf-gdb: ICSP program and verify, reset halt, break at `main`,
+  breakpoints in a task function and in a leaf function (hit again on
+  continue), next, step, finish, backtrace, locals and arguments, globals
+  and struct members, writing a global, disassembly;
+- cortex-debug `"targetCore": "dspic"` (launch, OpenOCD started by the
+  adapter): run to `main`, source breakpoint, stack, scopes, watch,
+  disassembly in 4-byte words, next, step in, step out, continue, pause,
+  disconnect; with the default launch commands (`monitor reset halt`,
+  `load`) and with an ICSP `overrideLaunchCommands`.
+
+Large ELF files needed two GDB fixes (in embeddyn's binutils-gdb patches):
+XC16 marks its DWARF sections SHT_NOTE with one padding byte per byte, which
+BFD read past the end of the file while creating sections (the file then
+opened as generic `elf32-little`, without symbols), and GDB mapped sections
+over 16 KiB straight from the file, skipping the de-padding. C symbols carry
+XC16's leading underscore, now declared to BFD, so GDB finds `_name` for
+`name`.
+
+Breakpoints are restored to flash when GDB lets go of a running target (for
+example GDB killed while the program runs): the layer pauses the core,
+writes the original instruction back and resumes it. Before, the BREAK
+stayed in flash and the next session reported a duplicate breakpoint.
+
 The same tools also work against the Renode dsPIC30F5011 model.
 
 ## Files
@@ -125,5 +151,7 @@ Requirements on the firmware:
 
 - `WriteDataEEmem` (EEPROM data in the image): assumed 16-bit little-endian,
   like the configuration words, and verified by reading back.
-- Writing program memory from GDB (`load`, `set {int}`): uses
-  `WriteProgmemDE` panels, the same path as software breakpoints.
+- Writing changed program memory from GDB (`load`, `set {int}`): uses
+  `WriteProgmemDE` panels, the same path as software breakpoints. `load` of
+  an image that matches the flash ran on hardware; unchanged panels are
+  skipped.

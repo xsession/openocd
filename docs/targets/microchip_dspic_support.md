@@ -21,7 +21,9 @@ knows the real register set, so disassembly, unwinding and variables work.
 
 Debugging is verified on a dsPIC30F5011 with a PICkit 4 (2026-12-07): ICSP
 programming, debug executive load, run control, registers, data and program
-memory, software breakpoints, and a cortex-debug launch session. ICD 4 uses
+memory, software breakpoints, and a cortex-debug launch session. On
+2026-12-08 a full production application was debugged the same way with
+`"targetCore": "dspic"`, both from pic30-elf-gdb and from cortex-debug. ICD 4 uses
 the same code but has not been tried. dsPIC33 and PIC24 parts are programmed
 through `target/dspic33-ri4.cfg`; their debug executive is not implemented
 yet. Protocol details are in [dsPIC30F debugging](../development/dspic30_debug.md).
