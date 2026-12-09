@@ -706,8 +706,13 @@ static int c28x_scan_status(struct target *target, uint32_t *status)
 	return ERROR_OK;
 }
 
+static int c28x_execute_directive(struct target *target, uint32_t directive,
+		bool interrupts_enabled);
+static int c28x_clear_sync_loss(struct target *target);
+
 static int c28x_debug_connect(struct target *target)
 {
+	struct c28x_common *c28x = target_to_c28x(target);
 	uint32_t status = 0;
 	int retval;
 
@@ -735,8 +740,85 @@ static int c28x_debug_connect(struct target *target)
 		LOG_ERROR("C28x debugger-connect scan was not acknowledged (SSR=0x%08" PRIx32 ")", status);
 		return ERROR_FAIL;
 	}
-	if (status & (1u << 19))
-		LOG_WARNING("C28x SYNC_LOSS remained set after debug initialization (SSR=0x%08" PRIx32 ")", status);
+	bool was_running = !(c28x->msr_value & 2);
+
+	/* Synchronize execution control before declaring the target examined.
+	 * Reset and EXE_CONT both latch SYNC_LOSS.  While that bit is latched the
+	 * execution-control payload of MF_REG_0 can be dropped, so the reliable
+	 * order is: issue EXE_HALT, wait for the run state machine to accept it,
+	 * clear SYNC_LOSS in a separate MF_REG_0 write, then verify that it stays
+	 * clear.  The scans themselves provide the JTAG/functional clock-domain
+	 * crossing time; repeated verification is necessary because the bit is
+	 * visible through synchronizer logic rather than a same-clock register. */
+	bool halted = false;
+	for (unsigned int attempt = 0; attempt < 16 && !halted; attempt++) {
+		retval = c28x_execute_directive(target, C28X_MF0_EXE_HALT, false);
+		if (retval != ERROR_OK)
+			return retval;
+
+		for (unsigned int wait = 0; wait < 8; wait++) {
+			retval = c28x_scan_status(target, &status);
+			if (retval != ERROR_OK)
+				return retval;
+			if ((status & C28X_SSR_RSM_MASK) == 0) {
+				halted = true;
+				break;
+			}
+		}
+	}
+
+	if (!halted) {
+		LOG_ERROR("C28x execution control did not accept halt during debug synchronization (SSR=0x%08" PRIx32 ", MSR=0x%02x)",
+			status, c28x->msr_value);
+		return ERROR_FAIL;
+	}
+
+	bool sync_clear = false;
+	for (unsigned int attempt = 0; attempt < 32; attempt++) {
+		retval = c28x_clear_sync_loss(target);
+		if (retval != ERROR_OK)
+			return retval;
+
+		for (unsigned int wait = 0; wait < 4; wait++) {
+			retval = c28x_scan_status(target, &status);
+			if (retval != ERROR_OK)
+				return retval;
+			if (!(status & C28X_SSR_SYNC_LOSS)) {
+				sync_clear = true;
+				break;
+			}
+		}
+		if (sync_clear)
+			break;
+	}
+
+	if (!sync_clear) {
+		LOG_ERROR("C28x SYNC_LOSS could not be cleared after debug synchronization (SSR=0x%08" PRIx32 ")", status);
+		return ERROR_FAIL;
+	}
+
+	/* Preserve the pre-connect execution state.  EXE_COND is safe here: only
+	 * EXE_CONT, reset, or ABORTI synthesize a synchronization loss.  Verify the
+	 * bit after the run directive so a reset propagating from the master
+	 * subsystem is reported instead of being mistaken for a successful attach. */
+	if (was_running) {
+		retval = c28x_execute_directive(target, C28X_MF0_EXE_COND, true);
+		if (retval != ERROR_OK)
+			return retval;
+		for (unsigned int wait = 0; wait < 8; wait++) {
+			retval = c28x_scan_status(target, &status);
+			if (retval != ERROR_OK)
+				return retval;
+			if ((status & C28X_SSR_RSM_MASK) == (2u << C28X_SSR_RSM_SHIFT))
+				break;
+		}
+		if (status & C28X_SSR_SYNC_LOSS) {
+			LOG_ERROR("C28x SYNC_LOSS reasserted when execution was restored (SSR=0x%08" PRIx32 ")", status);
+			return ERROR_FAIL;
+		}
+		target->state = TARGET_RUNNING;
+		target->debug_reason = DBG_REASON_NOTHALTED;
+	}
 	if (!(status & C28X_SSR_ONE))
 		LOG_WARNING("C28x SSR sanity bit is clear (SSR=0x%08" PRIx32 ")", status);
 	return ERROR_OK;
