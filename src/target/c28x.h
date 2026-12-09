@@ -44,6 +44,8 @@ struct c28x_common {
 	unsigned int status_dr_bits;
 	unsigned int raw_data_dr_bits;
 	bool transport_enabled;
+	/* Boot ROM EMU_BMODE used when the CPU leaves reset (0x000B: flash). */
+	uint16_t emu_bmode;
 
 	struct c28x_scan_ir ir_idcode;
 	struct c28x_scan_ir ir_status;

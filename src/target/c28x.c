@@ -40,6 +40,19 @@
 #define C28X_REG_BYTES 4
 #define C28X_SOFT_BREAK_INSN 0x7625u /* ESTOP0 */
 
+/* Reset through the watchdog: a debugger write bypasses EALLOW, and writing
+ * WDCR with WDCHK != 101b resets the device at once (SPRUH18).  With TRST
+ * high the boot ROM takes its boot mode from EMU_KEY/EMU_BMODE in M0 RAM. */
+#define C28X_WDCR                0x7029u
+#define C28X_EMU_KEY             0x0d00u
+#define C28X_EMU_BMODE           0x0d01u
+#define C28X_EMU_KEY_VALID       0x55aau
+#define C28X_EMU_BMODE_WAIT      0x0002u
+#define C28X_EMU_BMODE_FLASH     0x000bu
+#define C28X_RESET_VECTOR        0x3fffc0u
+#define C28X_RESET_SP            0x0400u
+#define C28X_RESET_ST1           0x080bu
+
 #define C28X_STATUS_DR_BITS_DEFAULT 32
 #define C28X_RAW_DATA_DR_BITS_DEFAULT 32
 #define C28X_STATUS_HALT_MASK_DEFAULT 0x1
@@ -100,7 +113,8 @@
 #define C28X_IDX_XAR0            0u
 #define C28X_IDX_SP              14u
 #define C28X_IDX_IC              320u
-#define C28X_IDX_RPC             15u
+/* 15 reads AR7; RPC (22-bit) is 16, checked on an F28069 at a known call. */
+#define C28X_IDX_RPC             16u
 #define C28X_IDX_ACC             224u
 #define C28X_IDX_P               256u
 #define C28X_IDX_XT              160u
@@ -1610,8 +1624,48 @@ static int c28x_step(struct target *target, bool current, target_addr_t address,
 	return target_call_event_callbacks(target, TARGET_EVENT_HALTED);
 }
 
+static int c28x_read_memory(struct target *target, target_addr_t address,
+		uint32_t size, uint32_t count, uint8_t *buffer);
+static int c28x_write_memory(struct target *target, target_addr_t address,
+		uint32_t size, uint32_t count, const uint8_t *buffer);
+
+static int c28x_write_word(struct target *target, uint32_t address, uint16_t value)
+{
+	uint8_t buf[2];
+
+	h_u16_to_le(buf, value);
+	return c28x_write_memory(target, address, 2, 1, buf);
+}
+
 static int c28x_assert_reset(struct target *target)
 {
+	struct c28x_common *c28x = target_to_c28x(target);
+	int retval;
+
+	if (!c28x || !c28x->transport_enabled) {
+		target->state = TARGET_RESET;
+		register_cache_invalidate(target->reg_cache);
+		return ERROR_OK;
+	}
+
+	/* Debug memory writes need a halted CPU. */
+	if (target->state != TARGET_HALTED) {
+		retval = c28x_halt(target);
+		if (retval != ERROR_OK)
+			return retval;
+	}
+
+	/* For reset-halt the boot ROM waits (WAIT_BOOT) until deassert_reset
+	 * has stopped the CPU and moved it back to the reset vector. */
+	retval = c28x_write_word(target, C28X_EMU_KEY, C28X_EMU_KEY_VALID);
+	if (retval == ERROR_OK)
+		retval = c28x_write_word(target, C28X_EMU_BMODE,
+				target->reset_halt ? C28X_EMU_BMODE_WAIT : c28x->emu_bmode);
+	if (retval == ERROR_OK)
+		retval = c28x_write_word(target, C28X_WDCR, 0x0000);
+	if (retval != ERROR_OK)
+		return retval;
+
 	target->state = TARGET_RESET;
 	register_cache_invalidate(target->reg_cache);
 	return ERROR_OK;
@@ -1619,11 +1673,50 @@ static int c28x_assert_reset(struct target *target)
 
 static int c28x_deassert_reset(struct target *target)
 {
-	if (target->reset_halt)
-		return c28x_halt(target);
+	struct c28x_common *c28x = target_to_c28x(target);
+	int retval;
 
-	target->state = TARGET_RUNNING;
-	target->debug_reason = DBG_REASON_NOTHALTED;
+	if (!target->reset_halt) {
+		target->state = TARGET_RUNNING;
+		target->debug_reason = DBG_REASON_NOTHALTED;
+		return ERROR_OK;
+	}
+
+	retval = c28x_halt(target);
+	if (retval != ERROR_OK || !c28x || !c28x->transport_enabled)
+		return retval;
+
+	/* The CPU is parked in the boot ROM's WAIT_BOOT loop.  Restart it at
+	 * the reset vector with the boot mode the application needs, so a
+	 * resume runs the boot ROM from the start, exactly as after a reset. */
+	uint8_t vec[4];
+	retval = c28x_read_memory(target, C28X_RESET_VECTOR, 2, 2, vec);
+	if (retval == ERROR_OK)
+		retval = c28x_write_word(target, C28X_EMU_BMODE, c28x->emu_bmode);
+	if (retval != ERROR_OK)
+		return retval;
+
+	uint32_t pc = (le_to_h_u16(vec) | ((uint32_t)le_to_h_u16(vec + 2) << 16)) & 0x3fffff;
+	static const struct {
+		enum c28x_regnum reg;
+		uint32_t value;
+	} reset_regs[] = {
+		{ C28X_REG_SP, C28X_RESET_SP },
+		{ C28X_REG_ST0, 0 },
+		{ C28X_REG_ST1, C28X_RESET_ST1 },
+		{ C28X_REG_IER, 0 },
+		{ C28X_REG_DBGIER, 0 },
+	};
+	for (unsigned int i = 0; i < ARRAY_SIZE(reset_regs) && retval == ERROR_OK; i++)
+		retval = c28x_transport_write_reg(target, reset_regs[i].reg, reset_regs[i].value);
+	if (retval == ERROR_OK)
+		retval = c28x_transport_write_reg(target, C28X_REG_PC, pc);
+	register_cache_invalidate(target->reg_cache);
+	if (retval != ERROR_OK)
+		return retval;
+
+	LOG_TARGET_DEBUG(target, "reset halt at reset vector 0x%06" PRIx32, pc);
+	target->debug_reason = DBG_REASON_DBGRQ;
 	return ERROR_OK;
 }
 
@@ -2202,6 +2295,7 @@ static int c28x_target_create(struct target *target)
 	c28x->xds110_memread_cmd = C28X_XDS110_MEMREAD_CMD;
 	c28x->xds110_memwrite_cmd = C28X_XDS110_MEMWRITE_CMD;
 	c28x->status_halt_mask = C28X_STATUS_HALT_MASK_DEFAULT;
+	c28x->emu_bmode = C28X_EMU_BMODE_FLASH;
 	c28x->status_run_mask = C28X_STATUS_RUN_MASK_DEFAULT;
 	c28x->status_dr_bits = C28X_STATUS_DR_BITS_DEFAULT;
 	c28x->raw_data_dr_bits = C28X_RAW_DATA_DR_BITS_DEFAULT;
@@ -2296,6 +2390,21 @@ COMMAND_HANDLER(c28x_handle_gel_file_command)
 	}
 
 	return c28x_replace_string(&c28x->gel_file, CMD_ARGV[0]);
+}
+
+COMMAND_HANDLER(c28x_handle_emu_bmode_command)
+{
+	struct target *target = get_current_target(CMD_CTX);
+	struct c28x_common *c28x = target_to_c28x(target);
+
+	if (!c28x)
+		return ERROR_FAIL;
+	if (CMD_ARGC > 1)
+		return ERROR_COMMAND_SYNTAX_ERROR;
+	if (CMD_ARGC == 1)
+		COMMAND_PARSE_NUMBER(u16, CMD_ARGV[0], c28x->emu_bmode);
+	command_print(CMD, "0x%04" PRIx16, c28x->emu_bmode);
+	return ERROR_OK;
 }
 
 COMMAND_HANDLER(c28x_handle_procid_command)
@@ -2599,6 +2708,29 @@ COMMAND_HANDLER(c28x_handle_raw_dr_command)
 	return ERROR_OK;
 }
 
+/* Read a debug register by its scan index (diagnostics). */
+COMMAND_HANDLER(c28x_handle_reg_index_command)
+{
+	struct target *target = get_current_target(CMD_CTX);
+	uint32_t index, bits = 32, data = 0;
+
+	if (CMD_ARGC < 1 || CMD_ARGC > 2)
+		return ERROR_COMMAND_SYNTAX_ERROR;
+	COMMAND_PARSE_NUMBER(u32, CMD_ARGV[0], index);
+	if (CMD_ARGC == 2)
+		COMMAND_PARSE_NUMBER(u32, CMD_ARGV[1], bits);
+	int retval = c28x_transport_required(target, "register read");
+	if (retval != ERROR_OK)
+		return retval;
+	retval = c28x_scan_read_command(target,
+		bits > 16 ? C28X_IR_SYS_ACC_R32 : C28X_IR_SYS_ACC_R16,
+		c28x_mu_address(C28X_MU_MUCYC_REGISTER, index), &data);
+	if (retval != ERROR_OK)
+		return retval;
+	command_print(CMD, "0x%08" PRIx32, data);
+	return ERROR_OK;
+}
+
 COMMAND_HANDLER(c28x_handle_idcode_command)
 {
 	struct target *target = get_current_target(CMD_CTX);
@@ -2698,6 +2830,9 @@ COMMAND_HANDLER(c28x_handle_gdb_arch_command)
 
 #define C28X_SCI8_MAX_BLOCKS         128u
 #define C28X_F28069_FLASH_TIMEOUT_MS 600000u
+#define C28X_F28069_CSM_PWL       0x3f7ff8u
+#define C28X_F28069_CSM_KEY0      0x0ae0u
+#define C28X_F28069_CSMSCR        0x0aefu
 
 struct c28x_sci8_block {
 	uint32_t dest;
@@ -2933,6 +3068,25 @@ static int c28x_f28069_read_mailbox(struct target *target, uint16_t *words)
 int c28x_f28069_kernel_start(struct target *target, uint16_t *sequence)
 {
 	int retval;
+
+	/* After a real reset (reset halt at the reset vector) the code security
+	 * module still locks L0-L4, where the kernel runs: the boot ROM has not
+	 * done its unlock yet, and JTAG writes there are lost.  Unlock it as
+	 * CsmUnlock() does for a blank password: dummy-read the password words,
+	 * then write 0xFFFF to the eight key registers. */
+	uint8_t pwl[16];
+	retval = target_read_memory(target, C28X_F28069_CSM_PWL, 1, sizeof(pwl), pwl);
+	for (unsigned int i = 0; i < 8 && retval == ERROR_OK; i++)
+		retval = c28x_write_word(target, C28X_F28069_CSM_KEY0 + i, 0xffffu);
+	uint8_t csmscr[2];
+	if (retval == ERROR_OK)
+		retval = target_read_memory(target, C28X_F28069_CSMSCR, 1, 2, csmscr);
+	if (retval != ERROR_OK)
+		return retval;
+	if (le_to_h_u16(csmscr) & 1u) {
+		LOG_ERROR("C28x flash: code security module stays locked (password set?)");
+		return ERROR_FAIL;
+	}
 
 	for (size_t i = 0; i < ARRAY_SIZE(c28x_f28069_kernel_blocks); i++) {
 		const struct c28x_f28069_kernel_block *block = &c28x_f28069_kernel_blocks[i];
@@ -3336,6 +3490,13 @@ static const struct command_registration c28x_exec_command_handlers[] = {
 		.usage = "[path]",
 	},
 	{
+		.name = "emu_bmode",
+		.handler = c28x_handle_emu_bmode_command,
+		.mode = COMMAND_ANY,
+		.help = "boot ROM EMU_BMODE written on reset (0x000B flash, 0x000A RAM, 0x0002 wait)",
+		.usage = "[mode]",
+	},
+	{
 		.name = "procid",
 		.handler = c28x_handle_procid_command,
 		.mode = COMMAND_ANY,
@@ -3390,6 +3551,13 @@ static const struct command_registration c28x_exec_command_handlers[] = {
 		.mode = COMMAND_EXEC,
 		.help = "set status DR length and masks used by poll",
 		.usage = "bits halt_mask run_mask",
+	},
+	{
+		.name = "reg_index",
+		.handler = c28x_handle_reg_index_command,
+		.mode = COMMAND_EXEC,
+		.help = "read a debug register by scan index (diagnostics)",
+		.usage = "index [bits]",
 	},
 	{
 		.name = "raw_ir",

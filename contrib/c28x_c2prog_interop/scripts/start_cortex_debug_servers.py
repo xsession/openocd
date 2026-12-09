@@ -4,7 +4,8 @@ import os, socket, subprocess, sys, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-OPENOCD = ROOT / '.build' / 'cmake-native' / 'openocd.exe'
+OPENOCD = Path(os.environ.get('C28X_OPENOCD')
+               or ROOT / '.build' / 'cmake-native' / ('openocd.exe' if os.name == 'nt' else 'openocd'))
 PROXY = ROOT / 'contrib' / 'c28x_c2prog_interop' / 'scripts' / 'c28x_gdb_rsp_proxy.py'
 BUILD = ROOT / '.build'
 

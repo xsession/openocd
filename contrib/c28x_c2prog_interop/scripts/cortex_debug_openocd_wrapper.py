@@ -18,7 +18,8 @@ import threading
 import time
 
 ROOT = Path(__file__).resolve().parents[3]
-OPENOCD = ROOT / '.build' / 'cmake-native' / 'openocd.exe'
+OPENOCD = Path(os.environ.get('C28X_OPENOCD')
+               or ROOT / '.build' / 'cmake-native' / ('openocd.exe' if os.name == 'nt' else 'openocd'))
 PROXY = ROOT / 'contrib' / 'c28x_c2prog_interop' / 'scripts' / 'c28x_gdb_rsp_proxy.py'
 SVD = ROOT / 'svd' / 'ti' / 'tms320f28069.svd'
 
@@ -34,6 +35,9 @@ def strip_wrapper_args(args):
     while i < len(args):
         if args[i] == '--workspace' and i + 1 < len(args):
             workspace = args[i + 1]
+            i += 2
+        elif args[i] == '--profile' and i + 1 < len(args):
+            os.environ['C28X_GDB_PROFILE'] = args[i + 1]
             i += 2
         else:
             out.append(args[i])
@@ -141,6 +145,16 @@ class KillOnCloseJob:
             pass
 
 
+def die_with_parent():
+    """Linux counterpart of the Windows kill-on-close job: OpenOCD gets
+    SIGTERM when the wrapper dies, even if the wrapper is killed outright."""
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        libc.prctl(1, 15)  # PR_SET_PDEATHSIG, SIGTERM
+    except Exception:
+        pass
+
+
 def load_proxy(listen_port, upstream_port):
     spec = importlib.util.spec_from_file_location('c28x_gdb_rsp_proxy', PROXY)
     mod = importlib.util.module_from_spec(spec)
@@ -149,6 +163,10 @@ def load_proxy(listen_port, upstream_port):
     srv.uh = '127.0.0.1'
     srv.up = upstream_port
     srv.verbose = False
+    # riscv32 (default) or i386.  gdb-multiarch steps RISC-V by decoding the
+    # instruction itself (software single-step), which cannot work on C28x
+    # code; i386 makes GDB send real step requests.
+    mod.PROFILE = os.environ.get('C28X_GDB_PROFILE', mod.PROFILE)
     thread = threading.Thread(target=srv.serve_forever, daemon=True)
     thread.start()
     return srv
@@ -185,11 +203,13 @@ def main():
         return 2
 
     env = os.environ.copy()
-    env['PATH'] = r'C:\msys64\mingw64\bin;' + env.get('PATH', '')
+    if os.name == 'nt':
+        env['PATH'] = r'C:\msys64\mingw64\bin;' + env.get('PATH', '')
     cmd = [str(OPENOCD), '-s', str(ROOT / 'tcl')] + args
     log('starting OpenOCD upstream gdb port ' + str(upstream_port))
     proc = subprocess.Popen(cmd, cwd=str(ROOT), env=env, stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, bufsize=0)
+                            stderr=subprocess.STDOUT, bufsize=0,
+                            preexec_fn=die_with_parent if sys.platform.startswith('linux') else None)
     job = KillOnCloseJob()
     job.assign(proc)
     threading.Thread(target=forward_output, args=(proc, upstream_port), daemon=True).start()

@@ -132,6 +132,45 @@ A launch configuration uses this shape:
 }
 ```
 
+On Linux use `scripts/cortex_debug_openocd_wrapper.sh` as `serverpath`, with `C28X_OPENOCD`
+naming the OpenOCD binary (default `.build/cmake-native/openocd`).  With a
+native `c28x-elf` GDB, convert the COFF with `scripts/c28x_coff_to_elf.py`
+(byte addresses, scaled DWARF, call-frame info) and use `--profile c28x`; see
+"Native C28x GDB" in `docs/targets/ti_c2000_support.md`:
+
+```sh
+C2000_CGT=/path/to/ti-cgt-c2000_22.6.1.LTS \
+  python3 scripts/c28x_coff_to_elf.py app.out app_c28x.elf
+```
+
+```json
+{
+  "servertype": "openocd",
+  "targetCore": "c2000",
+  "gdbPath": "/path/to/c28x-elf-gdb",
+  "executable": "${workspaceFolder}/build/app_c28x.elf",
+  "serverpath": "/path/to/openocd/contrib/c28x_c2prog_interop/scripts/cortex_debug_openocd_wrapper.sh",
+  "serverArgs": ["--workspace", "${workspaceFolder}", "--profile", "c28x"],
+  "searchDir": ["/path/to/openocd/tcl"],
+  "configFiles": ["board/ti/launchxl-f28069m-xds100v2.cfg"],
+  "overrideLaunchCommands": ["monitor reset halt"],
+  "postLaunchCommands": ["set print frame-arguments none"],
+  "memoryAddressUnitBytes": 1,
+  "svdFile": "${workspaceFolder}/.vscode/tms320f28069.svd",
+  "runToEntryPoint": "main"
+}
+```
+
+To flash on launch, use `"monitor reset halt"`,
+`"monitor c28x f28069_program_sci8 <image.sci8.txt>"`, `"monitor reset halt"` and add `"preLaunchCommands": ["set remotetimeout 60"]`
+(programming takes about 10 s).
+
+The same ELF and GDB debug the firmware in Renode: use `"servertype":
+"external"` and `"gdbTarget": "localhost:<renode gdb port>"` instead of the
+OpenOCD fields.  With gdb-multiarch, the older `c28x_coff_to_gdb_debug_elf.py`
+`--elf-arch i386` and `--profile i386` pair still works for breakpoints and
+stepping, but not for 32-bit values, unwinding or disassembly.
+
 The wrapper executable is a small process supervisor for the Python script.
 Keeping both in a kill-on-close job prevents orphaned OpenOCD/proxy processes
 when VS Code stops the debug session.  Its editable source is
