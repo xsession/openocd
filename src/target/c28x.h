@@ -6,8 +6,8 @@
 #include "target.h"
 #include "register.h"
 
-#define C28X_MAX_HW_BREAKPOINTS 8
-#define C28X_MAX_HW_WATCHPOINTS 8
+#define C28X_MAX_HW_BREAKPOINTS 2
+#define C28X_MAX_HW_WATCHPOINTS 2
 
 struct c28x_common;
 
@@ -38,6 +38,7 @@ struct c28x_common {
 	uint32_t xds110_memread_cmd;
 	uint32_t xds110_memwrite_cmd;
 	uint32_t status_value;
+	uint8_t msr_value;
 	uint32_t status_halt_mask;
 	uint32_t status_run_mask;
 	unsigned int status_dr_bits;
@@ -62,5 +63,22 @@ struct c28x_common {
 };
 
 struct c28x_common *target_to_c28x(struct target *target);
+
+/* F28069 native flash-kernel interface.  C28x flash addresses count
+ * 16-bit words; data buffers are byte streams containing little-endian
+ * 16-bit words.
+ */
+#define C28X_F28069_MB_BASE          0x10000u
+#define C28X_F28069_MB_DATA          0x10u
+#define C28X_F28069_DATA_WORDS       0x1000u
+#define C28X_F28069_CMD_ERASE        1u
+#define C28X_F28069_CMD_PROGRAM      2u
+#define C28X_F28069_CMD_VERIFY       3u
+#define C28X_F28069_CMD_PING         0x10u
+
+int c28x_f28069_kernel_start(struct target *target, uint16_t *sequence);
+int c28x_f28069_kernel_execute(struct target *target, uint16_t *sequence,
+		uint16_t command, uint32_t address, uint32_t length, uint16_t aux,
+		const uint8_t *data, uint32_t data_bytes);
 
 #endif /* OPENOCD_TARGET_C28X_H */

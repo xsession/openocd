@@ -735,6 +735,7 @@ int flash_write_unlock_verify(struct target *target, struct image *image,
 	unsigned int section;
 	uint32_t section_offset;
 	struct flash_bank *c;
+	const unsigned int unit_bytes = target_addressable_unit_bytes(target);
 
 	section = 0;
 	section_offset = 0;
@@ -777,7 +778,16 @@ int flash_write_unlock_verify(struct target *target, struct image *image,
 		unsigned int section_last;
 		target_addr_t run_address = sections[section]->base_address + section_offset;
 		uint32_t run_size = sections[section]->size - section_offset;
+		uint32_t run_units;
 		int pad_bytes = 0;
+
+		if (run_size % unit_bytes) {
+			LOG_ERROR("Image section size 0x%" PRIx32 " is not a multiple of the target addressable unit (%u bytes)",
+				run_size, unit_bytes);
+			retval = ERROR_FAIL;
+			goto done;
+		}
+		run_units = run_size / unit_bytes;
 
 		if (sections[section]->size ==  0) {
 			LOG_WARNING("empty section %d", section);
@@ -800,7 +810,7 @@ int flash_write_unlock_verify(struct target *target, struct image *image,
 		/* collect consecutive sections which fall into the same bank */
 		section_last = section;
 		padding[section] = 0;
-		while ((run_address + run_size - 1 < c->base + c->size - 1) &&
+		while ((run_address + run_units - 1 < c->base + c->size - 1) &&
 				(section_last + 1 < image->num_sections)) {
 			/* sections are sorted */
 			assert(sections[section_last + 1]->base_address >= c->base);
@@ -812,8 +822,16 @@ int flash_write_unlock_verify(struct target *target, struct image *image,
 			/* if we have multiple sections within our image,
 			 * flash programming could fail due to alignment issues
 			 * attempt to rebuild a consecutive buffer for the flash loader */
-			target_addr_t run_next_addr = run_address + run_size;
+			target_addr_t run_next_addr = run_address + run_units;
 			target_addr_t next_section_base = sections[section_last + 1]->base_address;
+			uint32_t next_size = sections[section_last + 1]->size;
+
+			if (next_size % unit_bytes) {
+				LOG_ERROR("Image section size 0x%" PRIx32 " is not a multiple of the target addressable unit (%u bytes)",
+					next_size, unit_bytes);
+				retval = ERROR_FAIL;
+				goto done;
+			}
 			if (next_section_base < run_next_addr) {
 				LOG_ERROR("Section at " TARGET_ADDR_FMT
 					" overlaps section ending at " TARGET_ADDR_FMT,
@@ -823,7 +841,7 @@ int flash_write_unlock_verify(struct target *target, struct image *image,
 				goto done;
 			}
 
-			pad_bytes = next_section_base - run_next_addr;
+			pad_bytes = (next_section_base - run_next_addr) * unit_bytes;
 			if (pad_bytes) {
 				if (flash_write_check_gap(c, run_next_addr - 1, next_section_base)) {
 					LOG_INFO("Flash write discontinued at " TARGET_ADDR_FMT
@@ -838,17 +856,20 @@ int flash_write_unlock_verify(struct target *target, struct image *image,
 					section_last, run_next_addr, pad_bytes);
 
 			padding[section_last] = pad_bytes;
+			run_units += pad_bytes / unit_bytes;
 			run_size += pad_bytes;
+			run_units += next_size / unit_bytes;
 			run_size += sections[++section_last]->size;
 		}
 
-		if (run_address + run_size - 1 > c->base + c->size - 1) {
+		if (run_address + run_units - 1 > c->base + c->size - 1) {
 			/* If we have more than one flash chip back to back, then we limit
 			 * the current write operation to the current chip.
 			 */
 			LOG_DEBUG("Truncate flash run size to the current flash chip.");
 
-			run_size = c->base + c->size - run_address;
+			run_units = c->base + c->size - run_address;
+			run_size = run_units * unit_bytes;
 			assert(run_size > 0);
 		}
 
@@ -862,21 +883,24 @@ int flash_write_unlock_verify(struct target *target, struct image *image,
 					" breaks the required alignment of flash bank %s",
 					run_address, c->name);
 				LOG_WARNING("Padding %" PRIu32 " bytes from " TARGET_ADDR_FMT,
-					padding_at_start, aligned_start);
+					padding_at_start * unit_bytes, aligned_start);
 
 				run_address -= padding_at_start;
+				run_units += padding_at_start;
+				padding_at_start *= unit_bytes;
 				run_size += padding_at_start;
 			}
 
-			target_addr_t run_end = run_address + run_size - 1;
+			target_addr_t run_end = run_address + run_units - 1;
 			target_addr_t aligned_end = flash_write_align_end(c, run_end);
-			pad_bytes = aligned_end - run_end;
+			pad_bytes = (aligned_end - run_end) * unit_bytes;
 			if (pad_bytes > 0) {
 				LOG_INFO("Padding image section %d at " TARGET_ADDR_FMT
 					" with %d bytes (bank write end alignment)",
 					section_last, run_end + 1, pad_bytes);
 
 				padding[section_last] += pad_bytes;
+				run_units += pad_bytes / unit_bytes;
 				run_size += pad_bytes;
 			}
 
@@ -885,7 +909,7 @@ int flash_write_unlock_verify(struct target *target, struct image *image,
 			 * (maybe-combined) segment to the end of its last sector.
 			 */
 			uint32_t offset_start = run_address - c->base;
-			uint32_t offset_end = offset_start + run_size;
+			uint32_t offset_end = offset_start + run_units;
 			uint32_t end = offset_end, delta;
 
 			for (unsigned int sector = 0; sector < c->num_sectors; sector++) {
@@ -896,8 +920,9 @@ int flash_write_unlock_verify(struct target *target, struct image *image,
 			}
 
 			delta = end - offset_end;
-			padding[section_last] += delta;
-			run_size += delta;
+			padding[section_last] += delta * unit_bytes;
+			run_units += delta;
+			run_size += delta * unit_bytes;
 		}
 
 		/* allocate buffer */
@@ -958,12 +983,12 @@ int flash_write_unlock_verify(struct target *target, struct image *image,
 		retval = ERROR_OK;
 
 		if (unlock)
-			retval = flash_unlock_address_range(target, run_address, run_size);
+			retval = flash_unlock_address_range(target, run_address, run_units);
 		if (retval == ERROR_OK) {
 			if (erase) {
 				/* calculate and erase sectors */
 				retval = flash_erase_address_range(target,
-						true, run_address, run_size);
+						true, run_address, run_units);
 			}
 		}
 

@@ -77,8 +77,16 @@ board/ti/tms320f28m35x-xds100v2.cfg
 board/ti/tms320f28m35x-xds100v3.cfg
 ```
 
-They are intentionally non-destructive.  They do not define flash banks and do
-not erase, program, unlock, or modify device security state.
+They are intentionally non-destructive at startup.  They do not erase,
+program, unlock, or modify device security state merely by connecting.  The
+TMS320F28069 target configuration now defines a native flash bank, so explicit
+`flash write_image`, `flash erase_sector`, or GDB vFlash commands can erase
+and program flash when the user requests them.
+
+The TMS320F28069 XDS100v2 board files use TRST+SRST during JTAG startup.  The
+direct C28x ICEMaker TAP otherwise preserves debug-scan state from the previous
+OpenOCD session and subsequent chain validation can read an SSR-like value
+instead of the device IDCODE.
 
 ## Tested Commands
 
@@ -115,7 +123,6 @@ Result: config load passed.
 - Real XDS100v2/v3 hardware attach was not completed in this validation run.
 - The observed Windows boundary is driver binding: OpenOCD reaches FTDI/libusb
   and reports `LIBUSB_ERROR_NOT_FOUND` when `MI_00` is not bound to WinUSB.
-- C2000 CPU debug control remains gated on verified C28x transport opcodes and
-  real-board ICEPick secondary-TAP routing.
-- Flash programming remains blocked until halt, register reads, safe RAM reads,
-  erase/write/verify/protect behavior, and recovery are tested on real hardware.
+- C2000 CPU debug control and native F28069 flash programming have been
+  validated on XDS100v2 hardware.  Other C2000 devices and XDS100v3/XDS110
+  probe combinations still need independent hardware validation.

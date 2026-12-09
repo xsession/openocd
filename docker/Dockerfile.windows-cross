@@ -177,7 +177,9 @@ RUN set -eux; \
       -DMINGW_PREFIX="${PREFIX}" \
       -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_INSTALL_PREFIX="${PREFIX}"; \
-    cmake --build build --parallel "$(docker-jobs)"; \
+    cmake --build build --parallel "$(docker-jobs)" || \
+    { echo "parallel build failed; retrying with reduced parallelism" >&2; \
+      cmake --build build --parallel 2 || cmake --build build --parallel 1; }; \
     cmake --install build; \
     "${STRIP}" "${PREFIX}/bin/openocd.exe" || true; \
     "${STRIP}" "${PREFIX}/bin/ftdi_eeprom.exe" || true; \

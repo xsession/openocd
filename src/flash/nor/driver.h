@@ -254,6 +254,7 @@ extern const struct flash_driver atsamv_flash;
 extern const struct flash_driver avr_flash;
 extern const struct flash_driver bl602_flash;
 extern const struct flash_driver bluenrgx_flash;
+extern const struct flash_driver c28x_f28069_flash;
 extern const struct flash_driver cc23xx_flash;
 extern const struct flash_driver cc26xx_flash;
 extern const struct flash_driver cc27xx_flash;

@@ -36,6 +36,7 @@
 #cmakedefine HAVE_LSTAT 1
 #cmakedefine HAVE_MATH_H 1
 #cmakedefine HAVE_MKSTEMP 1
+#cmakedefine HAVE_MKDIR_ONE_ARG 1
 #cmakedefine HAVE_NETDB_H 1
 #cmakedefine HAVE_NETINET_IN_H 1
 #cmakedefine HAVE_OPENDIR 1
