@@ -104,3 +104,7 @@ If Electron is launched from an environment where `ELECTRON_RUN_AS_NODE` is set 
 - Command availability depends on the configured target, adapter, architecture, and OpenOCD build. The GUI surfaces command templates and reports OpenOCD's actual error output when a target does not support an operation.
 - Paths used for images, dumps, SVD files, and the OpenOCD executable are interpreted on the machine running the bridge.
 - For repository-local sessions, `.` as the working directory means the OpenOCD repository root.
+
+## Embedding and links
+
+After `npm run build`, `node dist-electron/server.mjs` serves the page and the bridge on one port (`OPENOCD_GUI_PORT`, default 4500; `/api/health` answers). `OPENOCD_GUI_EMBED_ORIGINS` lists the origins that may show the page in a frame (none by default); `OPENOCD_GUI_PUBLIC` points at another built page folder. Links: `?target=`, `?interface=`, `?board=` (a `.cfg` name), `?page=`, `?ws=`, `?embed=1` (no brand block).

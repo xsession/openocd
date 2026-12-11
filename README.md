@@ -110,8 +110,12 @@ Use `interface/ftdi/xds100v3.cfg` for an XDS100v3 probe.
 openocd   -f programmer/microchip/pickit4.cfg   -c "microchip device dsPIC33EP128GM604"   -c "microchip executable /opt/microchip/mplabx/mplab_platform/mplab_ipe/ipecmd.sh"   -c "microchip vdd external"   -c "microchip program build/firmware.hex"   -c shutdown
 ```
 
-The PICkit/ICD presets are programming bridges. Full source-level dsPIC
-debugging still requires a dsPIC-capable target backend and GDB server.
+For most PIC and dsPIC parts the PICkit/ICD presets are programming bridges.
+dsPIC30F parts are the exception: OpenOCD loads Microchip's debug executive over
+a PICkit 4 or ICD 4 itself and serves GDB (`pic30-elf-gdb`) with halt, step,
+breakpoints, registers and memory. See
+[`docs/development/dspic30_debug.md`](docs/development/dspic30_debug.md) and
+`examples/microchip/dspic30f5011-pickit4-debug.cfg`.
 
 ## Repository map
 

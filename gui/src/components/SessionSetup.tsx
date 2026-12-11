@@ -1,5 +1,5 @@
-import { useEffect } from 'react';
-import { useOpenOcd } from '../state/OpenOcdContext';
+import { useEffect, useMemo, useState } from 'react';
+import { sessionLabel, useOpenOcd } from '../state/OpenOcdContext';
 import type { SessionConfig } from '../types';
 import { buildOpenOcdArgs, quoteCommand } from '../utils/config';
 import { Card, Field, OutputPanel } from './common';
@@ -11,13 +11,62 @@ function ConfigPicker({ id, label, value, items, onChange }: {
   items?: Array<{ path: string; name: string; description?: string }>;
   onChange: (value: string) => void;
 }) {
+  const [open, setOpen] = useState(false);
+  const [cursor, setCursor] = useState(0);
   const selected = items?.find(item => item.path === value);
+  // Every word typed must be in the path or the description; names that start with the text come first.
+  const matches = useMemo(() => {
+    const words = value.toLowerCase().split(/\s+/).filter(Boolean);
+    if (selected && !open) return [];
+    const found = (items ?? []).filter(item => {
+      const text = `${item.path} ${item.description ?? ''}`.toLowerCase();
+      return words.every(word => text.includes(word));
+    });
+    const first = words[0] ?? '';
+    found.sort((a, b) => Number(b.name.toLowerCase().startsWith(first)) - Number(a.name.toLowerCase().startsWith(first)));
+    return found.slice(0, 60);
+  }, [items, open, selected, value]);
+  const total = items?.length ?? 0;
+  const choose = (path: string) => {
+    onChange(path);
+    setOpen(false);
+  };
+  const known = !value || Boolean(selected) || total === 0;
   return (
-    <Field label={label} hint={selected?.description ?? `${items?.length ?? 0} configurations discovered`}>
-      <input list={id} value={value} onChange={event => onChange(event.target.value)} placeholder="Type or choose a .cfg path" />
-      <datalist id={id}>
-        {(items ?? []).map(item => <option key={item.path} value={item.path}>{item.description ?? item.name}</option>)}
-      </datalist>
+    <Field label={label} hint={selected?.description ?? (known ? `${total} configurations: type part of a name to filter` : 'Not in the catalog: it is passed to OpenOCD as typed')}>
+      <div className="config-picker" id={id}>
+        <input
+          value={value}
+          role="combobox"
+          aria-expanded={open}
+          aria-controls={`${id}-options`}
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="Type to filter, for example stm32f4"
+          onFocus={() => setOpen(true)}
+          onBlur={() => window.setTimeout(() => setOpen(false), 120)}
+          onChange={event => { onChange(event.target.value); setOpen(true); setCursor(0); }}
+          onKeyDown={event => {
+            if (event.key === 'ArrowDown') { event.preventDefault(); setOpen(true); setCursor(current => Math.min(current + 1, matches.length - 1)); }
+            else if (event.key === 'ArrowUp') { event.preventDefault(); setCursor(current => Math.max(current - 1, 0)); }
+            else if (event.key === 'Enter' && open && matches[cursor]) { event.preventDefault(); choose(matches[cursor].path); }
+            else if (event.key === 'Escape') setOpen(false);
+          }}
+        />
+        {value && <button type="button" className="config-clear" title="Clear" onMouseDown={event => { event.preventDefault(); onChange(''); setOpen(true); }}>×</button>}
+        {open && matches.length > 0 && (
+          <ul className="config-options" id={`${id}-options`} role="listbox">
+            {matches.map((item, index) => (
+              <li key={item.path} role="option" aria-selected={index === cursor} className={index === cursor ? 'active' : ''}
+                onMouseDown={event => { event.preventDefault(); choose(item.path); }} onMouseEnter={() => setCursor(index)}>
+                <strong>{item.path}</strong>
+                {item.description && <span>{item.description}</span>}
+              </li>
+            ))}
+            {matches.length === 60 && <li className="more">More match: keep typing to narrow the list</li>}
+          </ul>
+        )}
+      </div>
     </Field>
   );
 }
@@ -26,6 +75,7 @@ export function SessionSetup() {
   const {
     session,
     setSession,
+    recentSessions,
     catalog,
     scanningConfigs,
     scanConfigs,
@@ -169,6 +219,19 @@ export function SessionSetup() {
           </div>
           <p className="muted">Catalog root: {catalog?.root ?? 'not scanned yet'}</p>
         </Card>
+
+        {recentSessions.length > 0 && (
+          <Card title="Recent sessions" subtitle="Configurations launched from this browser; click one to use it again">
+            <div className="adapter-configs">
+              {recentSessions.map((recent, index) => (
+                <button key={index} className={sessionLabel(recent) === sessionLabel(session) ? 'primary' : 'secondary'}
+                  title={recent.extraArgs ? `Extra arguments: ${recent.extraArgs}` : undefined} onClick={() => setSession(recent)}>
+                  {sessionLabel(recent)}
+                </button>
+              ))}
+            </div>
+          </Card>
+        )}
 
         <Card title="Launch and connection" subtitle="Review the exact command before starting OpenOCD">
           <OutputPanel output={commandPreview} />

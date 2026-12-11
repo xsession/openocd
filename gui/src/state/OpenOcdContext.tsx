@@ -14,6 +14,7 @@ interface OpenOcdContextValue {
   adapters?: DetectedAdapter[];
   scanningAdapters: boolean;
   session: SessionConfig;
+  recentSessions: SessionConfig[];
   settings: GuiSettings;
   setSession: (session: SessionConfig) => void;
   setSettings: (settings: GuiSettings) => void;
@@ -48,10 +49,51 @@ function loadJson<T>(key: string, fallback: T): T {
   }
 }
 
+/** The bridge address the page was told to use: `?ws=`, or the page's own address when the bridge serves the page. */
+function wsOverride(): string | null {
+  const given = new URLSearchParams(window.location.search).get('ws');
+  if (given) return given;
+  const { protocol, host, port } = window.location;
+  const servedByBridge = /^https?:$/.test(protocol) && port !== '5173' && port !== '4173';
+  return servedByBridge ? `${protocol === 'https:' ? 'wss' : 'ws'}://${host}` : null;
+}
+
 function initialSettings(): GuiSettings {
   const stored = loadJson('openocd-studio-settings', defaultSettings);
-  const wsOverride = new URLSearchParams(window.location.search).get('ws');
-  return wsOverride ? { ...stored, wsUrl: wsOverride } : stored;
+  const override = wsOverride();
+  return override ? { ...stored, wsUrl: override } : stored;
+}
+
+/** `?target=stm32f4x.cfg`, `?interface=stlink.cfg` and `?board=…` open the page with that session chosen. */
+function initialSession(): SessionConfig {
+  const stored = loadJson('openocd-studio-session', defaultSession);
+  const query = new URLSearchParams(window.location.search);
+  const cfg = (name: string) => (query.get(name) ?? '').replace(/^(target|interface|board)\//, '').trim();
+  const board = cfg('board');
+  const target = cfg('target');
+  const adapter = cfg('interface');
+  if (board) return { ...stored, mode: 'board', board };
+  if (target || adapter) {
+    return { ...stored, mode: 'interface-target', targetCfg: target || stored.targetCfg, interfaceCfg: adapter || stored.interfaceCfg };
+  }
+  return stored;
+}
+
+const recentKey = 'openocd-studio-recent-sessions';
+
+export function sessionLabel(session: SessionConfig): string {
+  if (session.mode === 'board') return `board/${session.board}`;
+  if (session.mode === 'interface-target') return [session.interfaceCfg, session.targetCfg].filter(Boolean).join(' + ');
+  return session.customFiles;
+}
+
+function loadRecent(): SessionConfig[] {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(recentKey) ?? '[]') as SessionConfig[];
+    return Array.isArray(parsed) ? parsed.filter(item => item && typeof item === 'object').slice(0, 8) : [];
+  } catch {
+    return [];
+  }
 }
 
 export function OpenOcdProvider({ children }: { children: ReactNode }) {
@@ -66,7 +108,8 @@ export function OpenOcdProvider({ children }: { children: ReactNode }) {
   const [scanningConfigs, setScanningConfigs] = useState(false);
   const [adapters, setAdapters] = useState<DetectedAdapter[]>();
   const [scanningAdapters, setScanningAdapters] = useState(false);
-  const [sessionState, setSessionState] = useState<SessionConfig>(() => loadJson('openocd-studio-session', defaultSession));
+  const [sessionState, setSessionState] = useState<SessionConfig>(initialSession);
+  const [recentSessions, setRecentSessions] = useState<SessionConfig[]>(loadRecent);
   const [settingsState, setSettingsState] = useState<GuiSettings>(initialSettings);
   const logId = useRef(1);
 
@@ -132,7 +175,7 @@ export function OpenOcdProvider({ children }: { children: ReactNode }) {
 
   const setSettings = useCallback((settings: GuiSettings) => {
     setSettingsState(settings);
-    const hasWsOverride = Boolean(new URLSearchParams(window.location.search).get('ws'));
+    const hasWsOverride = Boolean(wsOverride());
     const persisted = hasWsOverride ? { ...settings, wsUrl: defaultSettings.wsUrl } : settings;
     window.localStorage.setItem('openocd-studio-settings', JSON.stringify(persisted));
   }, []);
@@ -216,6 +259,14 @@ export function OpenOcdProvider({ children }: { children: ReactNode }) {
     }
     if (restart) void bridge.disconnectTcl();
     const exactProcessCommand = quoteCommand([sessionState.executable || 'openocd', ...args]);
+    const label = sessionLabel(sessionState);
+    if (label) {
+      setRecentSessions(current => {
+        const next = [sessionState, ...current.filter(item => sessionLabel(item) !== label || item.extraArgs !== sessionState.extraArgs)].slice(0, 8);
+        window.localStorage.setItem(recentKey, JSON.stringify(next));
+        return next;
+      });
+    }
     addLog('action', `${restart ? 'Restart' : 'Launch'} requested in working directory ${sessionState.cwd || '.'}`);
     addLog('command', `PROCESS TX: ${exactProcessCommand}`);
     if (sessionState.autoConnect) {
@@ -232,7 +283,7 @@ export function OpenOcdProvider({ children }: { children: ReactNode }) {
         addLog('error', 'Automatic Tcl connection did not succeed; use Connect after OpenOCD is ready');
       })();
     }
-  }, [addLog, bridge, sessionState.autoConnect, sessionState.cwd, sessionState.executable, settingsState.host, settingsState.port, status.process.running]);
+  }, [addLog, bridge, sessionState, settingsState.host, settingsState.port, status.process.running]);
 
   const stopProcess = useCallback(() => {
     addLog('action', 'BRIDGE TX: stopProcess');
@@ -252,6 +303,7 @@ export function OpenOcdProvider({ children }: { children: ReactNode }) {
     adapters,
     scanningAdapters,
     session: sessionState,
+    recentSessions,
     settings: settingsState,
     setSession,
     setSettings,
@@ -276,6 +328,7 @@ export function OpenOcdProvider({ children }: { children: ReactNode }) {
     launchProcess,
     logs,
     readFile,
+    recentSessions,
     reconnectBridge,
     scanAdapters,
     scanConfigs,

@@ -10,7 +10,7 @@ Maintained source belongs in the categorized project tree below.
 | `src/` | OpenOCD C implementation, target drivers, flash drivers, adapter drivers, server code, and helper libraries. |
 | `tcl/` | Runtime OpenOCD scripts installed as package data: interfaces, targets, boards, programmers, and helpers. |
 | `contrib/` | Upstream-style auxiliary utilities and examples. |
-| `externals/` | Git submodules: `jimtcl/` (vendored Jim Tcl), `libjaylink/` (J-Link support library), `cortex-debug/` (VS Code debug extension), and `open_microchip_tools/` (Microchip tooling). |
+| `externals/` | Git submodules: `jimtcl/` (vendored Jim Tcl), `libjaylink/` (J-Link support library), `open_microchip_tools/` (Microchip RI4 protocol research and scripts), and the VS Code debug extensions `cortex-debug/`, `debug-tracker-vscode/`, `memview/`, `peripheral-viewer/` and `rtos-views/`. |
 
 ## Project feature tooling
 

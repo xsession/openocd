@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { promises as fs } from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +18,16 @@ const defaultConfigRoot = process.env.OPENOCD_GUI_TCL_ROOT
   : path.join(repositoryRoot, 'tcl');
 const bridgePort = Number(process.env.OPENOCD_GUI_PORT ?? 4500);
 const maxFileBytes = 8 * 1024 * 1024;
+// The built page (vite build). When it is there, the bridge port also serves it over HTTP, so one process and one
+// address are enough to run the studio in a browser tab or inside another local application's frame.
+const publicDir = process.env.OPENOCD_GUI_PUBLIC ? path.resolve(process.env.OPENOCD_GUI_PUBLIC) : path.join(guiRoot, 'dist');
+// Origins that may show the page in a frame (space separated). Without it the page refuses to be framed.
+const embedOrigins = (process.env.OPENOCD_GUI_EMBED_ORIGINS ?? '').split(/\s+/).filter(origin => /^https?:\/\/[\w.\-\[\]:]+$/.test(origin));
+const mimeTypes: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2', '.map': 'application/json'
+};
 
 let status: BridgeStatus = {
   connected: false,
@@ -352,7 +363,53 @@ async function handleMessage(ws: WebSocket, raw: string): Promise<void> {
   }
 }
 
-const wss = new WebSocketServer({ host: '127.0.0.1', port: bridgePort });
+async function serveHttp(request: http.IncomingMessage, response: http.ServerResponse): Promise<void> {
+  const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+  response.setHeader('X-Content-Type-Options', 'nosniff');
+  response.setHeader('Referrer-Policy', 'no-referrer');
+  response.setHeader('Cache-Control', 'no-store');
+  response.setHeader('Content-Security-Policy',
+    `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; ` +
+    `connect-src 'self' ws://127.0.0.1:* ws://localhost:*; object-src 'none'; base-uri 'self'; ` +
+    `frame-ancestors ${embedOrigins.length ? embedOrigins.join(' ') : "'none'"}`);
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    response.writeHead(405).end();
+    return;
+  }
+  if (url.pathname === '/api/health') {
+    response.writeHead(200, { 'Content-Type': 'application/json' });
+    response.end(JSON.stringify({ ok: true, name: 'openocd-studio', tclRoot: defaultConfigRoot, process: status.process.running, connected: status.connected }));
+    return;
+  }
+  const relative = path.normalize(decodeURIComponent(url.pathname)).replace(/^([/\\]|\.\.)+/, '');
+  let file = path.join(publicDir, relative || 'index.html');
+  if (!file.startsWith(publicDir)) {
+    response.writeHead(403).end();
+    return;
+  }
+  try {
+    if ((await fs.stat(file)).isDirectory()) file = path.join(file, 'index.html');
+  } catch {
+    file = path.join(publicDir, 'index.html');          // the page routes by itself
+  }
+  try {
+    const body = await fs.readFile(file);
+    response.writeHead(200, { 'Content-Type': mimeTypes[path.extname(file).toLowerCase()] ?? 'application/octet-stream' });
+    response.end(request.method === 'HEAD' ? undefined : body);
+  } catch {
+    response.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    response.end('OpenOCD Studio: the page is not built here (run `npm run build` in gui/). The WebSocket bridge is running.');
+  }
+}
+
+const httpServer = http.createServer((request, response) => {
+  void serveHttp(request, response).catch(() => {
+    if (!response.headersSent) response.writeHead(500);
+    response.end();
+  });
+});
+const wss = new WebSocketServer({ server: httpServer });
+httpServer.listen(bridgePort, '127.0.0.1');
 
 wss.on('connection', (ws, request) => {
   const origin = request.headers.origin;
@@ -368,8 +425,12 @@ wss.on('connection', (ws, request) => {
   ws.on('close', () => clients.delete(ws));
 });
 
-wss.on('listening', () => {
-  console.log(`OpenOCD Studio bridge listening on ws://127.0.0.1:${bridgePort}`);
+httpServer.on('listening', () => {
+  console.log(`OpenOCD Studio bridge listening on ws://127.0.0.1:${bridgePort} (page: http://127.0.0.1:${bridgePort}/)`);
+});
+httpServer.on('error', error => {
+  console.error(`OpenOCD Studio bridge could not listen on 127.0.0.1:${bridgePort}: ${error.message}`);
+  process.exit(1);
 });
 
 process.on('SIGINT', () => {
