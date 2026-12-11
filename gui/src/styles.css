@@ -441,3 +441,15 @@ tbody tr:hover, tbody tr.selected-row { background: color-mix(in srgb, var(--acc
 .adapter-configs { display: flex; flex-wrap: wrap; gap: 0.3rem; }
 .adapter-configs button { min-height: 24px; padding: 0.22rem 0.4rem; font-family: var(--mono); font-size: 0.62rem; text-transform: none; letter-spacing: 0; }
 .log-kind.action { color: var(--warn); }
+
+/* Filterable configuration picker (Session Setup). */
+.config-picker { position: relative; }
+.config-picker input { padding-right: 1.6rem; font-family: var(--mono); }
+.config-clear { position: absolute; right: 2px; top: 2px; min-height: 0; height: calc(100% - 4px); width: 1.4rem; padding: 0; border: 0; background: transparent; color: var(--muted); font-size: 0.95rem; line-height: 1; }
+.config-clear:hover { color: var(--text); background: transparent; }
+.config-options { position: absolute; z-index: 30; left: 0; right: 0; top: 100%; margin: 2px 0 0; padding: 2px; list-style: none; max-height: 16.5rem; overflow-y: auto; background: var(--panel); border: 1px solid var(--accent); box-shadow: 0 8px 22px rgb(0 0 0 / 0.35); }
+.config-options li { display: grid; gap: 1px; padding: 0.26rem 0.42rem; cursor: pointer; }
+.config-options li strong { font-family: var(--mono); font-size: 0.72rem; font-weight: 650; }
+.config-options li span { color: var(--muted); font-size: 0.64rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.config-options li.active { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.config-options li.more { color: var(--muted); font-size: 0.64rem; cursor: default; }
