@@ -12,7 +12,8 @@ export function buildOpenOcdArgs(session: SessionConfig, scriptRoot?: string): s
     args.push('-f', `board/${session.board.trim()}`);
   } else if (session.mode === 'interface-target') {
     if (session.interfaceCfg.trim()) args.push('-f', `interface/${session.interfaceCfg.trim()}`);
-    if (session.targetCfg.trim()) args.push('-f', `target/${session.targetCfg.trim()}`);
+    const target = session.targetCfg.trim();
+    if (target) args.push('-f', /^(cpld|fpga)\//.test(target) ? target : `target/${target}`);
   } else {
     for (const file of splitArgs(session.customFiles)) args.push('-f', file);
   }

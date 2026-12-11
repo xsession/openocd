@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { DetectedAdapter } from '../shared/protocol';
 
@@ -6,6 +8,7 @@ const execFileAsync = promisify(execFile);
 
 interface RawUsbDevice {
   name: string;
+  product?: string;
   description?: string;
   manufacturer?: string;
   deviceClass?: string;
@@ -129,6 +132,24 @@ function classify(device: RawUsbDevice): Classification | undefined {
       notes: ['PID 6014 is used by many FT232H/FT2232H designs; select the exact interface configuration manually when possible.']
     };
   }
+  if (vid === '0403' && pid === '6010' && text.includes('digilent')) {
+    return {
+      name: 'Digilent on-board USB-JTAG (FT2232)',
+      transport: 'JTAG',
+      confidence: 'medium',
+      configs: ['ftdi/digilent-hs1.cfg'],
+      notes: ['The USB-JTAG of Basys 3, Arty, Nexys and Cmod boards: channel A is JTAG, channel B the UART. With two such boards connected, pick the probe by its serial number.']
+    };
+  }
+  if (vid === '0403' && pid === '6010' && text.includes('sipeed')) {
+    return {
+      name: 'Sipeed USB debugger (FT2232 emulation)',
+      transport: 'JTAG',
+      confidence: 'low',
+      configs: ['ftdi/digilent-hs1.cfg'],
+      notes: ['The debugger of Tang Nano boards. It reaches the JTAG chain of the Gowin FPGA through a generic FT2232 layout; to load bitstreams use openFPGALoader.']
+    };
+  }
   if (vid === '0403' && pid === '6010') {
     return {
       name: 'Generic FTDI dual-channel adapter',
@@ -185,6 +206,7 @@ function toDetectedAdapter(device: RawUsbDevice, index: number): DetectedAdapter
     name: classification.name ?? device.name,
     description: device.description ?? device.name,
     manufacturer: device.manufacturer,
+    product: device.product,
     serial: device.serial,
     vendorId: device.vendorId,
     productId: device.productId,
@@ -230,7 +252,38 @@ async function scanWindowsAdapters(): Promise<DetectedAdapter[]> {
     .filter((adapter): adapter is DetectedAdapter => Boolean(adapter));
 }
 
+/** USB devices as the kernel lists them: the strings each device reports, with its serial number. */
+function scanLinuxSysfs(): RawUsbDevice[] {
+  const root = '/sys/bus/usb/devices';
+  const read = (dir: string, file: string) => { try { return readFileSync(join(root, dir, file), 'utf8').trim(); } catch { return ''; } };
+  let entries: string[] = [];
+  try { entries = readdirSync(root); } catch { return []; }
+  return entries.filter(entry => !entry.includes(':')).map(entry => {
+    const vendorId = read(entry, 'idVendor').toLowerCase();
+    const productId = read(entry, 'idProduct').toLowerCase();
+    if (!vendorId || !productId) return undefined;
+    const manufacturer = read(entry, 'manufacturer');
+    const product = read(entry, 'product');
+    const interfaces = entries.filter(other => other.startsWith(`${entry}:`)).map(other => read(other, 'interface')).filter(Boolean);
+    return {
+      name: product || `${vendorId}:${productId}`,
+      description: [manufacturer, product].filter(Boolean).join(' '),
+      manufacturer: manufacturer || undefined,
+      product: product || undefined,
+      serial: read(entry, 'serial') || undefined,
+      deviceId: `usb ${entry}`,
+      vendorId,
+      productId,
+      childDevices: interfaces
+    } as RawUsbDevice;
+  }).filter((device): device is RawUsbDevice => Boolean(device));
+}
+
 async function scanLinuxAdapters(): Promise<DetectedAdapter[]> {
+  const fromSysfs = scanLinuxSysfs();
+  if (fromSysfs.length > 0) {
+    return fromSysfs.map(toDetectedAdapter).filter((adapter): adapter is DetectedAdapter => Boolean(adapter));
+  }
   try {
     const { stdout } = await execFileAsync('lsusb', [], { timeout: 5000, maxBuffer: 1024 * 1024 });
     return stdout.split(/\r?\n/).map((line, index) => {

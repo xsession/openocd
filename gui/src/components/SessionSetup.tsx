@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { sessionLabel, useOpenOcd } from '../state/OpenOcdContext';
-import type { SessionConfig } from '../types';
+import type { PageId, SessionConfig } from '../types';
+import { adapterSerial, lastOpenOcdError, launchProblem, withAdapterSerial } from '../utils/session';
 import { buildOpenOcdArgs, quoteCommand } from '../utils/config';
 import { Card, Field, OutputPanel } from './common';
 
@@ -71,7 +72,7 @@ function ConfigPicker({ id, label, value, items, onChange }: {
   );
 }
 
-export function SessionSetup() {
+export function SessionSetup({ go }: { go: (page: PageId) => void }) {
   const {
     session,
     setSession,
@@ -89,7 +90,8 @@ export function SessionSetup() {
     connectTcl,
     disconnectTcl,
     settings,
-    addLog
+    addLog,
+    logs
   } = useOpenOcd();
 
   useEffect(() => {
@@ -103,10 +105,18 @@ export function SessionSetup() {
 
   const args = buildOpenOcdArgs(session, catalog?.root);
   const commandPreview = quoteCommand([session.executable || 'openocd', ...args]);
-  const canLaunch = wsConnected && args.length > 0;
+  const problem = launchProblem(session);
+  const canLaunch = wsConnected && args.length > 0 && !problem;
+  const failure = !status.process.running ? lastOpenOcdError(logs) : '';
+  const serial = adapterSerial(session.extraArgs);
+  const sameKind = (adapters ?? []).reduce<Record<string, number>>((count, adapter) => {
+    const key = `${adapter.vendorId}:${adapter.productId}`;
+    return { ...count, [key]: (count[key] ?? 0) + 1 };
+  }, {});
 
-  function applyDetectedConfig(adapterName: string, configPath: string) {
-    const next: SessionConfig = { ...session, mode: 'interface-target', interfaceCfg: configPath };
+  function applyDetectedConfig(adapterName: string, configPath: string, probeSerial?: string, product?: string) {
+    const next: SessionConfig = { ...session, mode: 'interface-target', interfaceCfg: configPath,
+      extraArgs: probeSerial !== undefined ? withAdapterSerial(session.extraArgs, probeSerial, product) : withAdapterSerial(session.extraArgs, '') };
     setSession(next);
     const nextArgs = buildOpenOcdArgs(next, catalog?.root);
     addLog('action', `Selected detected interface ${adapterName}; debug interface config set to ${configPath}`);
@@ -166,6 +176,24 @@ export function SessionSetup() {
       </Card>
 
       <div className="stack">
+        <Card title="Launch and connection" subtitle={sessionLabel(session) || 'The command OpenOCD will be started with'}>
+          <OutputPanel output={commandPreview} />
+          <div className="button-row">
+            <button className="primary" onClick={() => launchProcess(args)} disabled={!canLaunch}>{status.process.running ? 'Restart OpenOCD' : 'Launch OpenOCD'}</button>
+            <button className="danger" onClick={stopProcess} disabled={!status.process.running}>Stop</button>
+            {status.connected ? (
+              <button className="secondary" onClick={() => void disconnectTcl()}>Disconnect Tcl</button>
+            ) : (
+              <button onClick={() => void connectTcl()} disabled={!wsConnected}>Connect {settings.host}:{settings.port}</button>
+            )}
+          </div>
+          {problem && <p className="callout">{problem}</p>}
+          {!wsConnected && <p className="callout bad">No connection to the OpenOCD Studio server.</p>}
+          {failure && <p className="callout bad">OpenOCD stopped: {failure}</p>}
+          {status.connected && <p className="callout good">Connected. <button className="ghost" onClick={() => go('targets')}>Look at the targets</button></p>}
+          {status.process.running && <p className="muted">OpenOCD is running. The launch button will restart it with the current configuration; use Stop to terminate it without restarting.</p>}
+          <small className="muted">Exact process and Tcl traffic is recorded in Logs as PROCESS TX and TCL TX entries.</small>
+        </Card>
         <Card
           title="Detected programming interfaces"
           subtitle="USB debug probes and JTAG/SWD adapters visible to this machine"
@@ -192,15 +220,21 @@ export function SessionSetup() {
                 {adapter.notes.length > 0 && <p>{adapter.notes.join(' ')}</p>}
                 {adapter.childDevices.length > 1 && <small>USB interfaces: {adapter.childDevices.join(' · ')}</small>}
                 <div className="adapter-configs">
-                  {adapter.suggestedConfigs.map(config => (
-                    <button
-                      key={config}
-                      className={session.interfaceCfg === config ? 'primary' : 'secondary'}
-                      onClick={() => applyDetectedConfig(adapter.name, config)}
-                    >
-                      Use {config}
-                    </button>
-                  ))}
+                  {adapter.suggestedConfigs.map(config => {
+                    // Probes of one kind can only be told apart by serial number: then "Use" picks this one.
+                    const several = (sameKind[`${adapter.vendorId}:${adapter.productId}`] ?? 0) > 1 && Boolean(adapter.serial);
+                    const chosen = session.interfaceCfg === config && (!several || serial === adapter.serial);
+                    return (
+                      <button
+                        key={config}
+                        className={chosen ? 'primary' : 'secondary'}
+                        title={several ? `Also adds -c "adapter serial ${adapter.serial}", since ${sameKind[`${adapter.vendorId}:${adapter.productId}`]} probes share this USB ID` : undefined}
+                        onClick={() => applyDetectedConfig(adapter.name, config, several ? adapter.serial : undefined, adapter.product)}
+                      >
+                        {chosen ? 'In use: ' : 'Use '}{config}{several ? ` · SN ${adapter.serial}` : ''}
+                      </button>
+                    );
+                  })}
                 </div>
               </article>
             ))}
@@ -233,21 +267,6 @@ export function SessionSetup() {
           </Card>
         )}
 
-        <Card title="Launch and connection" subtitle="Review the exact command before starting OpenOCD">
-          <OutputPanel output={commandPreview} />
-          <div className="button-row">
-            <button className="primary" onClick={() => launchProcess(args)} disabled={!canLaunch}>{status.process.running ? 'Restart OpenOCD' : 'Launch OpenOCD'}</button>
-            <button className="danger" onClick={stopProcess} disabled={!status.process.running}>Stop</button>
-            {status.connected ? (
-              <button className="secondary" onClick={() => void disconnectTcl()}>Disconnect Tcl</button>
-            ) : (
-              <button onClick={() => void connectTcl()} disabled={!wsConnected}>Connect {settings.host}:{settings.port}</button>
-            )}
-          </div>
-          {!canLaunch && <p className="muted">Select at least one configuration file or add an extra argument.</p>}
-          {status.process.running && <p className="muted">OpenOCD is running. The launch button will restart it with the current configuration; use Stop to terminate it without restarting.</p>}
-          <small className="muted">Exact process and Tcl traffic is recorded in Logs as PROCESS TX and TCL TX entries.</small>
-        </Card>
       </div>
     </div>
   );

@@ -31,10 +31,10 @@ const navigation: Array<{ id: PageId; label: string; hint: string }> = [
   { id: 'settings', label: 'Settings', hint: 'Bridge and endpoints' }
 ];
 
-function renderPage(page: PageId) {
+function renderPage(page: PageId, go: (page: PageId) => void) {
   switch (page) {
-    case 'overview': return <Overview />;
-    case 'setup': return <SessionSetup />;
+    case 'overview': return <Overview go={go} />;
+    case 'setup': return <SessionSetup go={go} />;
     case 'console': return <ConsolePage />;
     case 'targets': return <TargetsPage />;
     case 'memory': return <MemoryPage />;
@@ -119,7 +119,7 @@ export function App() {
             {status.process.running && <button className="danger" onClick={stopProcess}>Stop</button>}
           </div>
         </header>
-        <main>{renderPage(page)}</main>
+        <main>{renderPage(page, setPage)}</main>
       </div>
     </div>
   );

@@ -186,12 +186,17 @@ async function scanCategory(root: string, category: string): Promise<ConfigItem[
 }
 
 async function scanConfigs(root = defaultConfigRoot): Promise<ConfigCatalog> {
-  const [interfaces, targets, boards] = await Promise.all([
+  const [interfaces, targets, boards, cpld, fpga] = await Promise.all([
     scanCategory(root, 'interface'),
     scanCategory(root, 'target'),
-    scanCategory(root, 'board')
+    scanCategory(root, 'board'),
+    scanCategory(root, 'cpld'),
+    scanCategory(root, 'fpga')
   ]);
-  return { root, interfaces, targets, boards };
+  // FPGA and CPLD JTAG configurations are targets too; their path keeps its folder (see buildOpenOcdArgs).
+  const devices = [...cpld.map(item => ({ ...item, path: `cpld/${item.path}` })), ...fpga.map(item => ({ ...item, path: `fpga/${item.path}` }))]
+    .map(item => ({ ...item, description: `FPGA/CPLD${item.description ? `: ${item.description}` : ''}` }));
+  return { root, interfaces, targets: [...targets, ...devices], boards };
 }
 
 function detectVersion(text: string): void {

@@ -16,6 +16,8 @@ export interface DetectedAdapter {
   name: string;
   description?: string;
   manufacturer?: string;
+  /** The product string the device reports, when the scan can read it. */
+  product?: string;
   serial?: string;
   vendorId?: string;
   productId?: string;

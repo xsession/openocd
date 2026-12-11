@@ -453,3 +453,17 @@ tbody tr:hover, tbody tr.selected-row { background: color-mix(in srgb, var(--acc
 .config-options li span { color: var(--muted); font-size: 0.64rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .config-options li.active { background: color-mix(in srgb, var(--accent) 20%, transparent); }
 .config-options li.more { color: var(--muted); font-size: 0.64rem; cursor: default; }
+
+/* getting started steps and plain-language callouts */
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.steps li { display: grid; grid-template-columns: 26px 1fr auto; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border, #2a3440); opacity: .75; }
+.steps li.next { opacity: 1; border-color: var(--accent); }
+.steps li.done { opacity: 1; }
+.steps li strong { display: block; }
+.steps li small { color: var(--muted, #8b98a5); overflow-wrap: anywhere; }
+.step-mark { width: 22px; height: 22px; display: grid; place-items: center; border: 1px solid var(--border, #2a3440); font-size: 12px; }
+.steps li.done .step-mark { background: #1f7a4a; border-color: #2fb36c; color: #fff; }
+.steps li.next .step-mark { border-color: var(--accent); color: var(--accent-strong); }
+.callout { margin: 8px 0 0; padding: 6px 10px; border-left: 3px solid #d9a441; background: rgba(217, 164, 65, .08); }
+.callout.bad { border-left-color: #ff6b81; background: rgba(255, 107, 129, .08); }
+.callout.good { border-left-color: #2fb36c; background: rgba(47, 179, 108, .08); }

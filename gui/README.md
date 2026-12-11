@@ -2,6 +2,18 @@
 
 OpenOCD Studio is a professional TypeScript/React control surface for OpenOCD. It is designed as a local debugging workstation rather than a simple command terminal: the frontend exposes structured workflows for the major OpenOCD subsystems, while a local TypeScript bridge provides TCP access to the OpenOCD Tcl server, process management, repository configuration discovery, file loading, and diagnostics streaming.
 
+## First session
+
+The Overview lists three steps and marks the next one: choose the probe and the target, start
+OpenOCD, connect to its Tcl service. Session Setup shows the probes on the USB bus with the strings
+and serial numbers they report (read from sysfs on Linux). When several probes share one USB ID
+(the FT2232 of a Basys 3 and of a Tang Nano both are 0403:6010), its Use button also adds
+`adapter serial` and the product name that probe reports, so the interface file cannot pick another
+board or reject this one for its name. FPGA and CPLD configurations (`cpld/`, `fpga/`) are offered as
+targets. Launch says what is missing instead of starting a command that cannot work, and the last
+`Error:` line of a stopped OpenOCD is shown next to it. A session without a CPU shows its JTAG chain
+on the Overview, and the run-control buttons are off.
+
 ## Feature coverage
 
 - Session setup with board, interface+target, or custom script composition, including an explicit `-s` script search path for repository-local builds
