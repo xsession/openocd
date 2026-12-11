@@ -36,6 +36,7 @@ enum image_type {
 	IMAGE_ELF,		/* ELF binary */
 	IMAGE_SRECORD,	/* motorola s19 */
 	IMAGE_BUILDER,	/* when building a new image */
+	IMAGE_TICOFF,	/* Texas Instruments COFF */
 };
 
 struct imagesection {
@@ -88,6 +89,10 @@ struct image_elf {
 
 struct image_mot {
 	struct fileio *fileio;
+	uint8_t *buffer;
+};
+
+struct image_ticoff {
 	uint8_t *buffer;
 };
 

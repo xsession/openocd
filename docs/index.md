@@ -29,6 +29,7 @@ protocol manual remains the upstream-compatible [Texinfo manual](reference/legac
 - [Build and release architecture](architecture/build_and_release.md)
 - [Repository layout](development/repository_layout.md)
 - [Adding a vendor, MCU, or programmer](development/adding_new_vendor_mcu_programmer.md)
+- [Native non-ARM debug/flash porting guide](usage/native_debug_porting_guide.md)
 
 ## TI targets and probes
 

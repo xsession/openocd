@@ -1470,9 +1470,10 @@ static int c28x_halt(struct target *target)
 		if (retval != ERROR_OK)
 			return retval;
 		/* RSM only reflects the *commanded* execution state (SPRUF82); the
-		 * CPU has truly stopped only when MSR:STOPPED is set.  Issuing
-		 * memory-unit commands before that point wedges JXSM/FXSM. */
-		if ((c28x->msr_value & 2) && (status & C28X_SSR_RSM_MASK) == 0) {
+		 * CPU has truly stopped only when MSR:STOPPED is set.  MSR bit2
+		 * is RTMODE, not a stopped indication.  Issuing memory-unit
+		 * commands before STOPPED wedges JXSM/FXSM. */
+		if ((status & C28X_SSR_RSM_MASK) == 0) {
 			stopped = true;
 			break;
 		}
@@ -1658,7 +1659,7 @@ static int c28x_step_internal(struct target *target, bool current, target_addr_t
 		retval = c28x_scan_status(target, &status);
 		if (retval != ERROR_OK)
 			return retval;
-		if ((c28x->msr_value & 2) && (status & C28X_SSR_RSM_MASK) == 0) {
+		if ((status & C28X_SSR_RSM_MASK) == 0) {
 			stopped = true;
 			break;
 		}
@@ -1701,8 +1702,15 @@ static int c28x_assert_reset(struct target *target)
 
 static int c28x_deassert_reset(struct target *target)
 {
-	if (target->reset_halt)
+	if (target->reset_halt) {
+		/* On Concerto the C28x reset is a side effect of the master
+		 * subsystem reset.  The control subsystem boot ROM needs a short
+		 * amount of time before the SPRUF82 execution-control machine can
+		 * accept EXE_HALT; attempting the halt immediately after the M3
+		 * deasserts reset intermittently leaves RSM in EXE_CONT. */
+		usleep(1000000);
 		return c28x_halt(target);
+	}
 
 	target->state = TARGET_RUNNING;
 	target->debug_reason = DBG_REASON_NOTHALTED;

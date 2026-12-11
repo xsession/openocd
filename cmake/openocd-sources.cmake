@@ -135,6 +135,8 @@ set(src_flash_nor_libocdflashnor_la_SOURCES
     src/flash/nor/cc3220sf.c
     src/flash/nor/cc3220sf.h
     src/flash/nor/c28x_f28069.c
+    src/flash/nor/f28m35x_c28x.c
+    src/flash/nor/f28m35x_nowflash_algs.inc
     src/flash/nor/cc_lpf3_base.c
     src/flash/nor/cc_lpf3_base.h
     src/flash/nor/cc_lpf3_flash.c

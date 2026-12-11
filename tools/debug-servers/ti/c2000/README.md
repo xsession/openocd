@@ -67,6 +67,44 @@ The flasher performs the validated Concerto-specific sequence:
 Validated image: `scc_bootloader_c28.out`, 10552 bytes across the flash segments
 at `0x138000`, `0x13ff70`, and `0x13fff0`.
 
+## Native OpenOCD C28x Flash Driver
+
+The OpenOCD binary now also contains the native `f28m35x_c28x` NOR driver.
+The dual-core target configuration automatically creates this bank:
+
+```text
+f28m35x.c28x.flash  driver=f28m35x_c28x  base=0x100000  size=0x40000 words
+```
+
+Validated OpenOCD-native usage with the TI-COFF bootloader image:
+
+```powershell
+.\artifacts\windows\openocd-windows-x86_64\bin\openocd.exe `
+  -s .\tcl `
+  -f board/ti/tms320f28m35x-dual-core-xds100v2.cfg `
+  -c init `
+  -c "targets tms320f28m35x.c28x" `
+  -c "flash write_image erase E:/GIT/openFPGALoader/test_fw/EL-24-02-00_mco_servo/scc_bootloader_c28.out" `
+  -c "flash verify_image E:/GIT/openFPGALoader/test_fw/EL-24-02-00_mco_servo/scc_bootloader_c28.out" `
+  -c shutdown
+```
+
+Use forward slashes in paths passed through Tcl. `flash verify_image` is
+intentional: it uses the flash-driver verification path rather than relying
+only on generic target-memory checksums.
+
+Important C28x details:
+
+- flash addresses and bank geometry are C28x 16-bit-word addresses;
+- image payload bytes are little-endian C28x words;
+- erase/program uses the embedded target-side nowFlash F021 algorithm blocks;
+- the driver performs the Concerto security unlock, RAM initialization, and
+  EALLOW-protected flash-pump ownership sequence internally;
+- TI-COFF `.out` files are parsed by the OpenOCD image layer in this tree;
+- the validated destructive test erased, programmed, and verified all padded
+  flash data, then booted the M3 from flash and the C28x bootloader into its
+  RAM-resident `.TI.ramfunc` execution range.
+
 ## External Dependencies
 
 - OpenOCD binary, default packaged Windows path:

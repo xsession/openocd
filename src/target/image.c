@@ -86,6 +86,10 @@ static int autodetect_image_type(struct image *image, const char *url)
 		&& (buffer[1] >= '0') && (buffer[1] < '9')) {
 		LOG_DEBUG("S19 image detected.");
 		image->type = IMAGE_SRECORD;
+	} else if (buffer[0] == 0xc2 && buffer[1] == 0x00 &&
+			strlen(url) >= 4 && !strcasecmp(url + strlen(url) - 4, ".out")) {
+		LOG_DEBUG("TI-COFF image detected.");
+		image->type = IMAGE_TICOFF;
 	} else {
 		LOG_DEBUG("BIN image detected.");
 		image->type = IMAGE_BINARY;
@@ -109,8 +113,10 @@ static int identify_image_type(struct image *image, const char *type_string, con
 			image->type = IMAGE_SRECORD;
 		} else if (!strcmp(type_string, "build")) {
 			image->type = IMAGE_BUILDER;
+		} else if (!strcmp(type_string, "ticoff")) {
+			image->type = IMAGE_TICOFF;
 		} else {
-			LOG_ERROR("Unknown image type: %s, use one of: bin, ihex, elf, mem, s19, build", type_string);
+			LOG_ERROR("Unknown image type: %s, use one of: bin, ihex, elf, mem, s19, build, ticoff", type_string);
 			return ERROR_IMAGE_TYPE_UNKNOWN;
 		}
 	} else
@@ -953,6 +959,137 @@ static int image_mot_buffer_complete(struct image *image)
 	return retval;
 }
 
+static void image_ticoff_section_name(const uint8_t *buffer, size_t size,
+		size_t string_table, const uint8_t *section, char *name, size_t name_size)
+{
+	if (!name_size)
+		return;
+	name[0] = '\0';
+
+	if (le_to_h_u32(section) == 0) {
+		uint32_t name_offset = le_to_h_u32(section + 4);
+		if ((uint64_t)string_table + name_offset < size) {
+			const uint8_t *src = buffer + string_table + name_offset;
+			size_t avail = size - string_table - name_offset;
+			size_t len = 0;
+			while (len < avail && src[len] && len + 1 < name_size)
+				len++;
+			memcpy(name, src, len);
+			name[len] = '\0';
+			return;
+		}
+	}
+
+	size_t len = 0;
+	while (len < 8 && section[len] && len + 1 < name_size)
+		len++;
+	memcpy(name, section, len);
+	name[len] = '\0';
+}
+
+static bool image_ticoff_is_loadable(const char *name)
+{
+	if (!strncmp(name, ".debug", 6) || !strncmp(name, ".zdebug", 7))
+		return false;
+	if (!strncmp(name, "$build.", 7) || !strcmp(name, ".comment"))
+		return false;
+	return true;
+}
+
+static int image_ticoff_read_headers(struct image *image, const char *url)
+{
+	struct image_ticoff *ticoff = image->type_private;
+	struct fileio *fileio;
+	uint8_t *buffer = NULL;
+	size_t filesize = 0, read_bytes = 0;
+	int retval;
+
+	retval = fileio_open(&fileio, url, FILEIO_READ, FILEIO_BINARY);
+	if (retval != ERROR_OK)
+		return retval;
+	retval = fileio_size(fileio, &filesize);
+	if (retval == ERROR_OK) {
+		buffer = malloc(filesize);
+		if (!buffer)
+			retval = ERROR_FAIL;
+	}
+	if (retval == ERROR_OK)
+		retval = fileio_read(fileio, filesize, buffer, &read_bytes);
+	fileio_close(fileio);
+	if (retval != ERROR_OK || read_bytes != filesize) {
+		free(buffer);
+		return retval == ERROR_OK ? ERROR_IMAGE_FORMAT_ERROR : retval;
+	}
+
+	if (filesize < 22 || le_to_h_u16(buffer) != 0x00c2) {
+		free(buffer);
+		return ERROR_IMAGE_FORMAT_ERROR;
+	}
+
+	uint16_t section_count = le_to_h_u16(buffer + 2);
+	uint32_t symbol_table = le_to_h_u32(buffer + 8);
+	uint32_t symbol_count = le_to_h_u32(buffer + 12);
+	uint16_t optional_header_size = le_to_h_u16(buffer + 16);
+	uint64_t section_table = 22u + optional_header_size;
+	uint64_t section_table_end = section_table + (uint64_t)section_count * 48u;
+
+	if (!section_count || section_count > IMAGE_MAX_SECTIONS || section_table_end > filesize) {
+		free(buffer);
+		return ERROR_IMAGE_FORMAT_ERROR;
+	}
+
+	size_t string_table = (size_t)symbol_table + (size_t)symbol_count * 18u;
+	image->sections = calloc(section_count, sizeof(struct imagesection));
+	if (!image->sections) {
+		free(buffer);
+		return ERROR_IMAGE_FORMAT_ERROR;
+	}
+
+	unsigned int out = 0;
+	for (unsigned int i = 0; i < section_count; i++) {
+		const uint8_t *sh = buffer + section_table + (uint64_t)i * 48u;
+		uint32_t load_address = le_to_h_u32(sh + 12);
+		uint32_t words = le_to_h_u32(sh + 16);
+		uint32_t raw_offset = le_to_h_u32(sh + 20);
+		uint64_t raw_size = (uint64_t)words * 2u;
+		char name[96];
+
+		if (!words || !raw_offset)
+			continue;
+
+		image_ticoff_section_name(buffer, filesize, string_table, sh, name, sizeof(name));
+		if (!image_ticoff_is_loadable(name))
+			continue;
+
+		if (raw_size > UINT32_MAX || (uint64_t)raw_offset + raw_size > filesize) {
+			LOG_ERROR("TI-COFF section %u data lies outside the image file", i + 1);
+			free(image->sections);
+			image->sections = NULL;
+			free(buffer);
+			return ERROR_IMAGE_FORMAT_ERROR;
+		}
+
+		image->sections[out].base_address = load_address;
+		image->sections[out].size = (uint32_t)raw_size;
+		image->sections[out].flags = 0;
+		image->sections[out].private = buffer + raw_offset;
+		LOG_DEBUG("TI-COFF section %s: load=0x%08" PRIx32 " size=0x%" PRIx32,
+			name, load_address, (uint32_t)raw_size);
+		out++;
+	}
+
+	if (!out) {
+		free(image->sections);
+		image->sections = NULL;
+		free(buffer);
+		return ERROR_IMAGE_FORMAT_ERROR;
+	}
+
+	image->num_sections = out;
+	ticoff->buffer = buffer;
+	return ERROR_OK;
+}
+
 int image_open(struct image *image, const char *url, const char *type_string)
 {
 	int retval = ERROR_OK;
@@ -1047,6 +1184,17 @@ int image_open(struct image *image, const char *url, const char *type_string)
 			LOG_ERROR(
 				"failed buffering S19 image, check server output for additional information");
 			fileio_close(image_mot->fileio);
+			goto free_mem_on_error;
+		}
+	} else if (image->type == IMAGE_TICOFF) {
+		struct image_ticoff *image_ticoff;
+
+		image_ticoff = image->type_private = malloc(sizeof(struct image_ticoff));
+		image_ticoff->buffer = NULL;
+
+		retval = image_ticoff_read_headers(image, url);
+		if (retval != ERROR_OK) {
+			LOG_ERROR("failed parsing TI-COFF image, check server output for additional information");
 			goto free_mem_on_error;
 		}
 	} else if (image->type == IMAGE_BUILDER) {
@@ -1160,6 +1308,11 @@ int image_read_section(struct image *image,
 		*size_read = size;
 
 		return ERROR_OK;
+	} else if (image->type == IMAGE_TICOFF) {
+		memcpy(buffer, (uint8_t *)image->sections[section].private + offset, size);
+		*size_read = size;
+
+		return ERROR_OK;
 	} else if (image->type == IMAGE_BUILDER) {
 		memcpy(buffer, (uint8_t *)image->sections[section].private + offset, size);
 		*size_read = size;
@@ -1250,6 +1403,11 @@ void image_close(struct image *image)
 
 		free(image_mot->buffer);
 		image_mot->buffer = NULL;
+	} else if (image->type == IMAGE_TICOFF) {
+		struct image_ticoff *image_ticoff = image->type_private;
+
+		free(image_ticoff->buffer);
+		image_ticoff->buffer = NULL;
 	} else if (image->type == IMAGE_BUILDER) {
 		for (unsigned int i = 0; i < image->num_sections; i++) {
 			free(image->sections[i].private);
