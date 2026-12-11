@@ -21,6 +21,52 @@ python .\tools\debug-servers\ti\c2000\c28x_openocd_wrapper.py server --preset f2
 python .\tools\debug-servers\ti\c2000\c28x_openocd_wrapper.py gdb-monitor-proxy
 ```
 
+## OpenOCD-only F28M35x C28x Flash Programming
+
+`f28m35x_nowflash_flasher.py` programs the C28x flash through an already
+running OpenOCD instance. It loads and drives TI's target-resident nowFlash
+F021 algorithms over the OpenOCD telnet and GDB/RSP interfaces; it does not use
+UniFlash, DSLite, or the CCS debug server.
+
+The TI nowFlash library is proprietary and is not vendored here. Point the
+tool at an existing CCS installation containing `f021_c28x.nfl`.
+
+Start the dual-core OpenOCD server first, then program:
+
+```powershell
+python .\tools\debug-servers\ti\c2000\c28x_openocd_wrapper.py server --preset f28m35x-dual-xds100v2
+python .\tools\debug-servers\ti\c2000\f28m35x_nowflash_flasher.py `
+  path\to\scc_bootloader_c28.out `
+  --nowflash-libraries C:\ti\ccs2040\ccs\ccs_base\c2000\nowFlash\libraries
+```
+
+Useful non-destructive verification:
+
+```powershell
+python .\tools\debug-servers\ti\c2000\f28m35x_nowflash_flasher.py `
+  path\to\scc_bootloader_c28.out `
+  --verify-only
+```
+
+Defaults match the dual-core OpenOCD configuration: telnet port `4444`, C28x
+GDB/RSP port `3334`, and flash-api frequency `100 MHz`. Override them with
+`--telnet-port`, `--gdb-port`, and `--freq-mhz` when needed.
+
+The flasher performs the validated Concerto-specific sequence:
+
+- C28x CSM/ECSL/EXEONLY debug unlock
+- flash wait-state and ECC debug setup
+- C28x RAM initialization
+- flash-pump ownership through the EALLOW-protected `CPUMPREQUEST` register
+- `pwrite_en` smoke test
+- sector erase with `erasew.alg`
+- chunked programming with `progw.alg`
+- readback verification after every chunk
+- flash-pump release
+
+Validated image: `scc_bootloader_c28.out`, 10552 bytes across the flash segments
+at `0x138000`, `0x13ff70`, and `0x13fff0`.
+
 ## External Dependencies
 
 - OpenOCD binary, default packaged Windows path:
@@ -97,6 +143,7 @@ files.
 - `tcl/board/ti/tms320f28m35x-dual-core-xds100v3.cfg`
 - `tcl/target/ti/tms320f28m35x-dual-core.cfg`
 - `tcl/target/ti/c2000-icepick-scan.cfg`
+- `tools/debug-servers/ti/c2000/f28m35x_nowflash_flasher.py`
 - `docs/usage/tms320f28m35x_debug_findings.md`
 - `docs/usage/vscode_f28m35x_dual_core.md`
 - `examples/vscode/f28m35x-cortex-debug/`
