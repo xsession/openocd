@@ -117,7 +117,7 @@ breakpoints, registers and memory. See
 [`docs/development/dspic30_debug.md`](docs/development/dspic30_debug.md) and
 `examples/microchip/dspic30f5011-pickit4-debug.cfg`.
 dsPIC33FJ parts use the same layer (`examples/microchip/dspic33fj128mc802-pickit4-debug.cfg`);
-run, step, breakpoints, registers and memory work there (link with the device `.gld`, see the debug notes).
+run, step, breakpoints, registers and memory work there (link with the device `.gld`, see the debug notes), also from VS Code with cortex-debug, including Live Watch while the program runs (`mchp_ri4 live_access`).
 
 ## Repository map
 

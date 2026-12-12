@@ -161,6 +161,38 @@ broken while the chip is fine. Build with
 `-Wl,--script=p33FJ128MC804.gld,--defsym=__ICD2RAM=1` (or the matching part)
 and check that `__reset` is at PC 0x200 or above.
 
+### VS Code (cortex-debug)
+
+`examples/microchip/dspic33fj128mc802-cortex-debug.launch.json` drives the
+chip from the cortex-debug fork (`"targetCore": "dspic"`) and its companion
+views. Checked on the MC804 on 2026-12-12 with VS Code 1.147: run to `main`,
+breakpoints (also set while the program runs), step over/into/out, pause,
+reset device, restart, Variables and Registers, Watch, writes from the Debug
+Console (`set var`), Memory view, Disassembly, XPeripherals from the SVD file,
+RTOS Views ("no RTOS"), Live Watch and its plots.
+
+- The launch programs the image from `openOCDLaunchCommands`, before GDB
+  attaches. When the chip holds an image with BKBUG = 1 the executive does
+  not start, examination fails and OpenOCD refuses GDB, so programming from
+  GDB (`overrideLaunchCommands`) cannot get there.
+- `mchp.cpu configure -gdb-max-connections 2` must come before the explicit
+  `init`; cortex-debug's own Live Watch set-up runs after it and is too late.
+
+### Memory access while the program runs
+
+The debug executive only answers while the core is halted. A memory read or
+write while the program runs fails with "target not halted", unless
+`mchp_ri4 live_access <target> on` is set: then OpenOCD halts the core for
+the access and starts it again, without telling GDB (it still sees a running
+target). That gives continuous Live Watch values and plots, like the
+continuous refresh of debuggers without background memory access. Each
+access stops the program for a few milliseconds (Halt, ReadRAM, Run over
+the probe), so leave it off for timing-critical code. A core that has
+already stopped on a breakpoint stays stopped.
+
+Before 2026-12-12 such a read went to the executive anyway; the probe never
+got an answer and OpenOCD hung until the PICkit 4 re-enumerated.
+
 `mchp_ri4 program <target> <image> [verify] [nodebug]` clears FICD BKBUG by
 default so that the part can be debugged; `nodebug` writes the image's own
 config words instead (for restoring a production image) and leaves the

@@ -28,6 +28,7 @@
 #define MCHP_RI4_IMAGE_CHUNK 4096U
 
 struct mchp_ri4_bridge {
+	bool live_access;	/* dsPIC: halt-access-resume while the program runs */
 	char *tool;
 	uint16_t vid;
 	uint16_t pid;
@@ -571,14 +572,53 @@ static int mchp_ri4_get_gdb_reg_list(struct target *target,
 	return ERROR_OK;
 }
 
+/* dsPIC memory access while the program runs. The debug executive only
+ * answers while the core is halted, so with live_access on the core is
+ * stopped for the access and started again (a few milliseconds, like the
+ * continuous refresh of debuggers without background access). GDB is not
+ * told: for it the target keeps running. A core that has already stopped
+ * on a breakpoint stays stopped; the next poll reports it. */
+static int mchp_ri4_dspic30_live_access(struct target *target, uint32_t address,
+	uint8_t *buffer, const uint8_t *data, uint32_t length)
+{
+	struct mchp_ri4_bridge *bridge = target_to_mchp_ri4(target);
+	if (!bridge->live_access)
+		return ERROR_TARGET_NOT_HALTED;
+	bool halted = false;
+	int result = dspic30_is_halted(bridge->dspic, &halted);
+	if (result != ERROR_OK)
+		return result;
+	if (!halted) {
+		result = dspic30_halt(bridge->dspic);
+		if (result != ERROR_OK)
+			return result;
+	}
+	result = data ? dspic30_write(bridge->dspic, address, data, length) :
+		dspic30_read(bridge->dspic, address, buffer, length);
+	if (!halted) {
+		int run = dspic30_run(bridge->dspic);
+		if (result == ERROR_OK)
+			result = run;
+	}
+	return result;
+}
+
 static int mchp_ri4_read_memory(struct target *target, target_addr_t address,
 	uint32_t size, uint32_t count, uint8_t *buffer)
 {
 	struct mchp_ri4_bridge *bridge = target_to_mchp_ri4(target);
 	if (!size || count > UINT32_MAX / size || address > UINT32_MAX)
 		return ERROR_COMMAND_ARGUMENT_INVALID;
-	if (bridge->dspic)
+	if (bridge->dspic) {
+		/* Only the halted debug executive can reach memory; a request
+		 * while the program runs would wait forever for its answer. */
+		if (target->state == TARGET_RUNNING)
+			return mchp_ri4_dspic30_live_access(target, address, buffer, NULL,
+				size * count);
+		if (target->state != TARGET_HALTED)
+			return ERROR_TARGET_NOT_HALTED;
 		return dspic30_read(bridge->dspic, address, buffer, size * count);
+	}
 	if (!bridge->caps.memory_read)
 		return ERROR_TARGET_RESOURCE_NOT_AVAILABLE;
 	return mchp_ri4_native_read(bridge->native, address, buffer, size * count);
@@ -590,8 +630,16 @@ static int mchp_ri4_write_memory(struct target *target, target_addr_t address,
 	struct mchp_ri4_bridge *bridge = target_to_mchp_ri4(target);
 	if (!size || count > UINT32_MAX / size || address > UINT32_MAX)
 		return ERROR_COMMAND_ARGUMENT_INVALID;
-	if (bridge->dspic)
+	if (bridge->dspic) {
+		/* Only the halted debug executive can reach memory; a request
+		 * while the program runs would wait forever for its answer. */
+		if (target->state == TARGET_RUNNING)
+			return mchp_ri4_dspic30_live_access(target, address, NULL, buffer,
+				size * count);
+		if (target->state != TARGET_HALTED)
+			return ERROR_TARGET_NOT_HALTED;
 		return dspic30_write(bridge->dspic, address, buffer, size * count);
+	}
 	if (!bridge->caps.memory_write)
 		return ERROR_TARGET_RESOURCE_NOT_AVAILABLE;
 	return mchp_ri4_native_write(bridge->native, address, buffer, size * count);
@@ -974,6 +1022,20 @@ COMMAND_HANDLER(mchp_ri4_handle_verify)
 	return mchp_ri4_image(target, CMD_ARGV[1], false, true, false);
 }
 
+COMMAND_HANDLER(mchp_ri4_handle_live_access)
+{
+	if (CMD_ARGC < 1 || CMD_ARGC > 2)
+		return ERROR_COMMAND_SYNTAX_ERROR;
+	struct target *target = get_target(CMD_ARGV[0]);
+	if (!mchp_ri4_bridge_is_target(target))
+		return ERROR_COMMAND_ARGUMENT_INVALID;
+	struct mchp_ri4_bridge *bridge = target_to_mchp_ri4(target);
+	if (CMD_ARGC == 2)
+		COMMAND_PARSE_ON_OFF(CMD_ARGV[1], bridge->live_access);
+	command_print(CMD, "live_access %s", bridge->live_access ? "on" : "off");
+	return ERROR_OK;
+}
+
 COMMAND_HANDLER(mchp_ri4_handle_script)
 {
 	/* target name [upload length | download hexbytes] [param ...]: run one
@@ -1076,6 +1138,14 @@ static const struct command_registration mchp_ri4_exec_command_handlers[] = {
 		.help = "program an image through native RI4 USB "
 			"(dsPIC: nodebug keeps the image's FICD instead of enabling debugging)",
 		.usage = "target image [verify] [nodebug]",
+	},
+	{
+		.name = "live_access",
+		.handler = mchp_ri4_handle_live_access,
+		.mode = COMMAND_ANY,
+		.help = "dsPIC: read and write memory while the program runs by "
+			"halting it for each access (for cortex-debug liveWatch)",
+		.usage = "target [on|off]",
 	},
 	{
 		.name = "verify",

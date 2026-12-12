@@ -1,0 +1,46 @@
+{
+    // cortex-debug (xsession.cortex-debug, "targetCore": "dspic") for a
+    // dsPIC33FJ128MC802/804 on a PICkit 4. Copy into .vscode/launch.json and
+    // adjust the paths marked below.
+    //
+    // Tools: pic30-elf-gdb/-objdump/-nm from embeddyn tools/gdb-dspic,
+    // OpenOCD built from embeddyn externals/openocd. Build the program with
+    // the device linker script, e.g.
+    //   xc16-gcc -mcpu=33FJ128MC804 -g -O0 -omf=elf -o build/app.elf main.c \
+    //     -Wl,--script=p33FJ128MC804.gld,--defsym=__ICD2RAM=1,--heap=0
+    //   xc16-bin2hex build/app.elf
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "dsPIC33FJ128MC80x: PICkit 4 (OpenOCD)",
+            "type": "cortex-debug",
+            "request": "launch",
+            "servertype": "openocd",
+            "targetCore": "dspic",
+            "cwd": "${workspaceFolder}",
+            "executable": "${workspaceFolder}/build/app.elf",
+            "armToolchainPath": "/path/to/gdb-dspic/bin",                  // pic30-elf-gdb, objdump, nm
+            "serverpath": "/path/to/openocd",                              // embeddyn OpenOCD build
+            "searchDir": ["/path/to/embeddyn/externals/openocd/tcl"],
+            "openOCDPreConfigLaunchCommands": [
+                "set MCHP_RI4_DEBUG_EXEC /path/to/PICkit4_TP/firmware/PK3DE_01_A_010102.hex"
+            ],
+            "configFiles": ["/path/to/embeddyn/externals/openocd/examples/microchip/dspic33fj128mc802-pickit4-debug.cfg"],
+            "openOCDLaunchCommands": [
+                "mchp.cpu configure -gdb-max-connections 2",              // for liveWatch, before init
+                "init",
+                // Program before GDB attaches: this also works when the chip
+                // holds an image with debugging disabled (FICD BKBUG = 1),
+                // which makes OpenOCD refuse GDB.
+                "mchp_ri4 program mchp.cpu ${workspaceFolder}/build/app.hex verify",
+                // Live Watch while the program runs: each sample halts the
+                // core for a few milliseconds. Leave out for timing-critical code.
+                "mchp_ri4 live_access mchp.cpu on"
+            ],
+            "overrideLaunchCommands": ["monitor reset halt"],
+            "svdFile": "/path/to/embeddyn/externals/openocd/svd/microchip/dspic33fj128mc804.svd",
+            "runToEntryPoint": "main",
+            "liveWatch": { "enabled": true, "samplesPerSecond": 4 }
+        }
+    ]
+}
