@@ -161,6 +161,12 @@ broken while the chip is fine. Build with
 `-Wl,--script=p33FJ128MC804.gld,--defsym=__ICD2RAM=1` (or the matching part)
 and check that `__reset` is at PC 0x200 or above.
 
+`mchp_ri4 program <target> <image> [verify] [nodebug]` clears FICD BKBUG by
+default so that the part can be debugged; `nodebug` writes the image's own
+config words instead (for restoring a production image) and leaves the
+target out of debug mode. Config words the part does not implement must not
+be in the image.
+
 `mchp_ri4 script <target> <name> download <hexbytes> [param ...]` runs a
 catalog script with a download payload, which helps with executive
 experiments.

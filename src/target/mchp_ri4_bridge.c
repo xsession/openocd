@@ -854,7 +854,7 @@ COMMAND_HANDLER(mchp_ri4_handle_erase)
 }
 
 static int mchp_ri4_image(struct target *target, const char *path,
-	bool program, bool verify)
+	bool program, bool verify, bool nodebug)
 {
 	struct mchp_ri4_bridge *bridge = target_to_mchp_ri4(target);
 	struct image image;
@@ -864,9 +864,10 @@ static int mchp_ri4_image(struct target *target, const char *path,
 		return result;
 	if (bridge->dspic) {
 		if (program) {
-			result = dspic30_program_image(bridge->dspic, &image, verify);
-			/* programming left debug mode: start the executive again */
-			if (result == ERROR_OK)
+			result = dspic30_program_image(bridge->dspic, &image, verify, nodebug);
+			/* programming left debug mode: start the executive again,
+			 * unless the image keeps debugging disabled */
+			if (result == ERROR_OK && !nodebug)
 				result = dspic30_attach(bridge->dspic);
 			if (result == ERROR_OK) {
 				/* a chip whose old image kept the executive from starting
@@ -946,13 +947,21 @@ done:
 
 COMMAND_HANDLER(mchp_ri4_handle_program)
 {
-	if (CMD_ARGC < 2 || CMD_ARGC > 3)
+	if (CMD_ARGC < 2 || CMD_ARGC > 4)
 		return ERROR_COMMAND_SYNTAX_ERROR;
 	struct target *target = get_target(CMD_ARGV[0]);
-	bool verify = CMD_ARGC == 3 && strcmp(CMD_ARGV[2], "verify") == 0;
-	if (!mchp_ri4_bridge_is_target(target) || (CMD_ARGC == 3 && !verify))
+	bool verify = false, nodebug = false;
+	for (unsigned int i = 2; i < CMD_ARGC; i++) {
+		if (strcmp(CMD_ARGV[i], "verify") == 0)
+			verify = true;
+		else if (strcmp(CMD_ARGV[i], "nodebug") == 0)
+			nodebug = true;
+		else
+			return ERROR_COMMAND_ARGUMENT_INVALID;
+	}
+	if (!mchp_ri4_bridge_is_target(target))
 		return ERROR_COMMAND_ARGUMENT_INVALID;
-	return mchp_ri4_image(target, CMD_ARGV[1], true, verify);
+	return mchp_ri4_image(target, CMD_ARGV[1], true, verify, nodebug);
 }
 
 COMMAND_HANDLER(mchp_ri4_handle_verify)
@@ -962,7 +971,7 @@ COMMAND_HANDLER(mchp_ri4_handle_verify)
 	struct target *target = get_target(CMD_ARGV[0]);
 	if (!mchp_ri4_bridge_is_target(target))
 		return ERROR_COMMAND_ARGUMENT_INVALID;
-	return mchp_ri4_image(target, CMD_ARGV[1], false, true);
+	return mchp_ri4_image(target, CMD_ARGV[1], false, true, false);
 }
 
 COMMAND_HANDLER(mchp_ri4_handle_script)
@@ -1064,8 +1073,9 @@ static const struct command_registration mchp_ri4_exec_command_handlers[] = {
 		.name = "program",
 		.handler = mchp_ri4_handle_program,
 		.mode = COMMAND_EXEC,
-		.help = "program an image through native RI4 USB",
-		.usage = "target image [verify]",
+		.help = "program an image through native RI4 USB "
+			"(dsPIC: nodebug keeps the image's FICD instead of enabling debugging)",
+		.usage = "target image [verify] [nodebug]",
 	},
 	{
 		.name = "verify",

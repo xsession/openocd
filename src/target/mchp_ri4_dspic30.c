@@ -949,7 +949,7 @@ static int dspic30_program_words16(struct mchp_ri4_dspic30 *dspic, const char *s
 }
 
 int dspic30_program_image(struct mchp_ri4_dspic30 *dspic, struct image *image,
-	bool verify)
+	bool verify, bool nodebug)
 {
 	const struct dspic_family *f = dspic->family;
 	struct dspic30_region flash = { 0 }, eedata = { 0 }, config = { 0 };
@@ -993,11 +993,16 @@ int dspic30_program_image(struct mchp_ri4_dspic30 *dspic, struct image *image,
 	/* As MPLAB does for a debug session: clear BKBUG so that the debug
 	 * executive takes over the part; without it the DE never answers. */
 	const size_t ficd = (f->ficd_pc - CONFIG_START_PC) / 2;
-	if (!config.used[ficd])
-		dspic30_region_put(&config, f->ficd_pc, 0xffffU);
-	config.words[ficd] &= ~f->ficd_bkbug;
-	LOG_INFO("%s: FICD 0x%04" PRIx32 " (BKBUG cleared for debugging)", f->name,
-		config.words[ficd]);
+	if (!nodebug) {
+		if (!config.used[ficd])
+			dspic30_region_put(&config, f->ficd_pc, 0xffffU);
+		config.words[ficd] &= ~f->ficd_bkbug;
+		LOG_INFO("%s: FICD 0x%04" PRIx32 " (BKBUG cleared for debugging)", f->name,
+			config.words[ficd]);
+	} else if (config.used[ficd]) {
+		LOG_INFO("%s: FICD 0x%04" PRIx32 " (as in the image)", f->name,
+			config.words[ficd]);
+	}
 
 	result = mchp_ri4_native_enter_programming(dspic->native);
 	if (result != ERROR_OK)

@@ -76,9 +76,11 @@ int dspic30_read_word(struct mchp_ri4_dspic30 *dspic, uint32_t pc, uint32_t *wor
 int dspic30_write_word(struct mchp_ri4_dspic30 *dspic, uint32_t pc, uint32_t word);
 
 /* Erase the chip and program an image through ICSP (test mode).
- * Image addresses are Intel-HEX byte addresses (2 * PC, 4 bytes per word). */
+ * Image addresses are Intel-HEX byte addresses (2 * PC, 4 bytes per word).
+ * With nodebug the config words are written as the image has them; otherwise
+ * FICD BKBUG is cleared so that the debug executive can run. */
 struct image;
 int dspic30_program_image(struct mchp_ri4_dspic30 *dspic, struct image *image,
-	bool verify);
+	bool verify, bool nodebug);
 
 #endif /* OPENOCD_TARGET_MCHP_RI4_DSPIC30_H */
