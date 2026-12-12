@@ -344,6 +344,7 @@ extern struct target_type arm9tdmi_target;
 extern struct target_type armv8r_target;
 extern struct target_type avr32_ap7k_target;
 extern struct target_type avr_target;
+extern struct target_type avr8_target;
 extern struct target_type c28x_target;
 extern struct target_type cortexa_target;
 extern struct target_type cortexm_target;
