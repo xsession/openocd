@@ -1,18 +1,22 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /*
- * dsPIC30F debugging through a PICkit 4 / ICD 4 (RI4) and the Microchip
- * debug executive (DE). The protocol follows MPLAB's dsPIC30F debugger:
+ * dsPIC30F and dsPIC33F debugging through a PICkit 4 / ICD 4 (RI4) and the
+ * Microchip debug executive (DE). The protocol follows MPLAB's dsPIC30F and
+ * dsPIC33FJ debuggers (Debugger33FJ, Programmer30F, Programmer33FJ); the two
+ * families differ only in the parameters of struct dspic_family:
  *
  *  - The DE lives in executive memory at PC 0x800000. It is programmed in
- *    test mode (ICSP), keeping the user IDs at PC 0x8005c0-0x8005ff.
+ *    test mode (ICSP), keeping whatever else that range holds (the user IDs
+ *    at PC 0x8005c0-0x8005ff on dsPIC30F).
  *  - EnterDebugMode starts the DE; Halt, Run, SingleStep take no
  *    parameters; GetHaltStatus answers 0xaaaaaaaa when halted.
  *  - GetPC answers the PC in PC units; the PC is set by writing PCL/PCH
  *    (0x2e) with WriteRAM.
  *  - While halted the DE uses some core registers itself; their user values
- *    are saved at 0x808-0x823 (see dspic30_remap).
+ *    are saved from 0x808 on (see the remap tables).
  *  - Program memory is read with ReadProgmemDE and written one erase panel
- *    (32 words) at a time with WriteProgmemDE, in the packed 3-byte format.
+ *    (32 words on dsPIC30F, 512 on dsPIC33F) at a time with WriteProgmemDE,
+ *    in the packed 3-byte format.
  *  - Software breakpoints are BREAK (0xda4000); the PC has advanced past
  *    BREAK when the target halts on one.
  */
@@ -33,26 +37,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Executive memory: DE image, and the user IDs inside the erased range. */
+/* Executive memory: the DE is linked at PC 0 and loaded here. */
 #define DE_START_PC 0x800000U
-#define DE_WORDS 0x300U
-#define USERID_START_PC 0x8005c0U
-#define USERID_WORDS 0x20U
-
-/* dsPIC30F5011 program memory map. */
-#define FLASH_END_PC 0xb000U
-#define EEDATA_START_PC 0x7ffc00U
-#define EEDATA_END_PC 0x800000U
 #define CONFIG_START_PC 0xf80000U
-#define CONFIG_END_PC 0xf8000eU
-#define FICD_PC 0xf8000cU
-#define FICD_BKBUG 0x8000U	/* 0: debug mode enabled, the DE can run */
-
-#define PANEL_WORDS 32U	/* row erase size */
-#define PANEL_PC (PANEL_WORDS * 2U)
-#define PANEL_BYTES (PANEL_WORDS * 3U)
-#define ROW_WORDS 32U	/* program row */
-#define READ_CHUNK_WORDS 640U	/* MPLAB reads 20 erase rows at once */
+#define READ_CHUNK_WORDS 640U	/* ReadProgmemDE words per transfer */
 
 #define SFR_SPLIM 0x20U
 #define SFR_PCL 0x2eU
@@ -68,28 +56,102 @@
 #define CORE_SFR_BYTES 0x54U
 
 #define DE_SAVE_START 0x808U
-#define DE_SAVE_BYTES 0x1cU
+#define DE_SAVE_MAX 0x40U
 
 #define HALT_MAGIC 0xaaaaaaaaU
 
+/* Registers the halted DE borrows, and where it keeps the user's values
+ * (the <remap> entries of the DE's descriptor in MPLAB's tool mediator). */
+struct dspic_remap {
+	uint16_t address;
+	uint16_t saved;
+};
+
+#define DSPIC_REMAP_COMMON \
+	{ 0x00, 0x808 }, { 0x02, 0x80a }, { 0x04, 0x80c }, { 0x06, 0x80e }, \
+	{ 0x08, 0x810 }, { 0x0a, 0x812 },	/* W0-W5 */ \
+	{ 0x18, 0x814 }, { 0x1a, 0x816 },	/* W12, W13 */ \
+	{ 0x1e, 0x818 },			/* W15 */ \
+	{ SFR_SPLIM, 0x81a }, { SFR_TBLPAG, 0x81c }, { SFR_SR, 0x81e }, \
+	{ 0x764, 0x820 }, { 0x762, 0x822 }	/* NVMADRU, NVMADR */
+
+static const struct dspic_remap dspic30_remap[] = { DSPIC_REMAP_COMMON };
+static const struct dspic_remap dspic33f_remap[] = {
+	DSPIC_REMAP_COMMON,
+	{ 0x742, 0x83c },	/* OSCCON */
+};
+
+/* What differs between the families. PCs are in PC units (2 per word). */
+struct dspic_family {
+	const char *name;		/* log prefix */
+	uint32_t de_words;		/* executive memory range erased and rewritten */
+	uint32_t eedata_start_pc;	/* data EEPROM, empty range if none */
+	uint32_t eedata_end_pc;
+	uint32_t config_end_pc;		/* configuration words from CONFIG_START_PC */
+	uint32_t ficd_pc;
+	uint32_t ficd_bkbug;		/* 0: debug mode enabled, the DE can run */
+	uint32_t panel_words;		/* row erase size: the unit of WriteProgmemDE */
+	uint32_t row_words;		/* program row of WriteProgmem */
+	const struct dspic_remap *remap;
+	size_t remap_count;
+};
+
+static const struct dspic_family dspic30_family = {
+	.name = "dspic30",
+	.de_words = 0x300,		/* RIDE_02: 0x900 bytes */
+	.eedata_start_pc = 0x7ffc00,
+	.eedata_end_pc = 0x800000,
+	.config_end_pc = 0xf8000e,
+	.ficd_pc = 0xf8000c,
+	.ficd_bkbug = 0x8000,
+	.panel_words = 32,
+	.row_words = 32,
+	.remap = dspic30_remap,
+	.remap_count = ARRAY_SIZE(dspic30_remap),
+};
+
+static const struct dspic_family dspic33f_family = {
+	.name = "dspic33f",
+	.de_words = 0x400,		/* PK3DE_01_A: 0xb00 bytes, two erase pages */
+	.config_end_pc = 0xf80010,
+	.ficd_pc = 0xf8000e,
+	.ficd_bkbug = 0x80,
+	.panel_words = 512,
+	.row_words = 64,
+	.remap = dspic33f_remap,
+	.remap_count = ARRAY_SIZE(dspic33f_remap),
+};
+
 struct mchp_ri4_dspic30 {
 	struct mchp_ri4_native *native;
+	const struct dspic_family *family;
+	uint32_t flash_end_pc;
 	char *de_path;
 	uint32_t de_version;
 };
 
-/* Registers the halted DE borrows, and where it keeps the user's values. */
-static const struct {
-	uint16_t address;
-	uint16_t saved;
-} dspic30_remap[] = {
-	{ 0x00, 0x808 }, { 0x02, 0x80a }, { 0x04, 0x80c }, { 0x06, 0x80e },
-	{ 0x08, 0x810 }, { 0x0a, 0x812 },	/* W0-W5 */
-	{ 0x18, 0x814 }, { 0x1a, 0x816 },	/* W12, W13 */
-	{ 0x1e, 0x818 },			/* W15 */
-	{ SFR_SPLIM, 0x81a }, { SFR_TBLPAG, 0x81c }, { SFR_SR, 0x81e },
-	{ 0x764, 0x820 }, { 0x762, 0x822 },	/* NVMADRU, NVMADR */
-};
+bool dspic_is_supported(const char *processor)
+{
+	return processor && (strncasecmp(processor, "dsPIC30F", 8) == 0 ||
+		strncasecmp(processor, "dsPIC33FJ", 9) == 0);
+}
+
+/* End of program flash in PC units. dsPIC33FJ parts name their flash in KB
+ * (dsPIC33FJ128MC802: 128 KB, 3 bytes per word, rounded up to an erase page:
+ * PC 0x15800). dsPIC30F names do not; the parts tested are listed. */
+static uint32_t dspic_flash_end(const char *processor, const struct dspic_family *family)
+{
+	if (strncasecmp(processor, "dsPIC33FJ", 9) == 0) {
+		unsigned long kb = strtoul(processor + 9, NULL, 10);
+		if (kb) {
+			uint32_t words = kb * 1024 / 3;
+			words = (words + family->panel_words - 1) / family->panel_words *
+				family->panel_words;
+			return 2 * words;
+		}
+	}
+	return 0xb000;	/* dsPIC30F5011 */
+}
 
 static const struct {
 	const char *name;
@@ -156,12 +218,19 @@ static void dspic30_unpack(const uint8_t *in, size_t count, uint32_t *words)
 }
 
 int dspic30_create(struct mchp_ri4_dspic30 **out, struct mchp_ri4_native *native,
-	const char *debug_exec_path)
+	const char *processor, const char *debug_exec_path)
 {
+	if (!dspic_is_supported(processor))
+		return ERROR_FAIL;
 	struct mchp_ri4_dspic30 *dspic = calloc(1, sizeof(*dspic));
 	if (!dspic)
 		return ERROR_FAIL;
 	dspic->native = native;
+	dspic->family = strncasecmp(processor, "dsPIC33F", 8) == 0 ?
+		&dspic33f_family : &dspic30_family;
+	dspic->flash_end_pc = dspic_flash_end(processor, dspic->family);
+	LOG_DEBUG("%s: %s, program flash up to PC 0x%06" PRIx32, dspic->family->name,
+		processor, dspic->flash_end_pc);
 	if (debug_exec_path && *debug_exec_path) {
 		dspic->de_path = strdup(debug_exec_path);
 		if (!dspic->de_path) {
@@ -187,7 +256,8 @@ static int dspic30_icsp_read(struct mchp_ri4_dspic30 *dspic, uint32_t pc,
 	uint32_t *words, size_t count)
 {
 	/* ReadProgmem works in whole rows */
-	size_t aligned = (count + ROW_WORDS - 1) / ROW_WORDS * ROW_WORDS;
+	size_t row = dspic->family->row_words;
+	size_t aligned = (count + row - 1) / row * row;
 	uint8_t *packed = malloc(aligned * 3);
 	uint32_t *all = malloc(aligned * sizeof(*all));
 	if (!packed || !all) {
@@ -223,16 +293,19 @@ static int dspic30_icsp_write(struct mchp_ri4_dspic30 *dspic, uint32_t pc,
 
 /* Build the executive memory image: DE code, unused words erased, the
  * chip's own user IDs kept. */
-static int dspic30_de_image(struct mchp_ri4_dspic30 *dspic, uint32_t *words)
+static int dspic30_de_image(struct mchp_ri4_dspic30 *dspic, uint32_t *words, bool *used_word)
 {
-	for (size_t i = 0; i < DE_WORDS; i++)
+	const uint32_t de_words = dspic->family->de_words;
+	for (size_t i = 0; i < de_words; i++) {
 		words[i] = 0xffffffU;
+		used_word[i] = false;
+	}
 
 	struct image image;
 	memset(&image, 0, sizeof(image));
 	int result = image_open(&image, dspic->de_path, "ihex");
 	if (result != ERROR_OK) {
-		LOG_ERROR("dspic30: cannot open debug executive '%s'", dspic->de_path);
+		LOG_ERROR("%s: cannot open debug executive '%s'", dspic->family->name, dspic->de_path);
 		return result;
 	}
 	size_t used = 0;
@@ -252,20 +325,21 @@ static int dspic30_de_image(struct mchp_ri4_dspic30 *dspic, uint32_t *words)
 		for (uint32_t off = 0; result == ERROR_OK && off + 4 <= got; off += 4) {
 			uint32_t pc = (base + off) / 2;
 			if ((base + off) % 4 || pc < DE_START_PC ||
-					pc >= USERID_START_PC) {
-				LOG_ERROR("dspic30: debug executive data outside executive memory "
-					"(PC 0x%06" PRIx32 ")", pc);
+					pc >= DE_START_PC + 2 * de_words) {
+				LOG_ERROR("%s: debug executive data outside executive memory "
+					"(PC 0x%06" PRIx32 ")", dspic->family->name, pc);
 				result = ERROR_FAIL;
 				break;
 			}
 			words[(pc - DE_START_PC) / 2] = get_u32_le(data + off) & 0xffffffU;
+			used_word[(pc - DE_START_PC) / 2] = true;
 			used++;
 		}
 		free(data);
 	}
 	image_close(&image);
 	if (result == ERROR_OK && !used) {
-		LOG_ERROR("dspic30: debug executive '%s' is empty", dspic->de_path);
+		LOG_ERROR("%s: debug executive '%s' is empty", dspic->family->name, dspic->de_path);
 		result = ERROR_FAIL;
 	}
 	return result;
@@ -273,40 +347,45 @@ static int dspic30_de_image(struct mchp_ri4_dspic30 *dspic, uint32_t *words)
 
 static int dspic30_load_de(struct mchp_ri4_dspic30 *dspic)
 {
-	uint32_t *want = malloc(DE_WORDS * sizeof(*want));
-	uint32_t *have = malloc(DE_WORDS * sizeof(*have));
-	int result = want && have ? ERROR_OK : ERROR_FAIL;
+	const char *name = dspic->family->name;
+	const uint32_t de_words = dspic->family->de_words;
+	uint32_t *want = malloc(de_words * sizeof(*want));
+	uint32_t *have = malloc(de_words * sizeof(*have));
+	bool *used = malloc(de_words * sizeof(*used));
+	int result = want && have && used ? ERROR_OK : ERROR_FAIL;
 	if (result == ERROR_OK)
-		result = dspic30_de_image(dspic, want);
+		result = dspic30_de_image(dspic, want, used);
 	if (result == ERROR_OK)
 		result = mchp_ri4_native_enter_programming(dspic->native);
 	if (result != ERROR_OK)
 		goto done;
 
-	result = dspic30_icsp_read(dspic, DE_START_PC, have, DE_WORDS);
+	result = dspic30_icsp_read(dspic, DE_START_PC, have, de_words);
 	if (result != ERROR_OK)
 		goto leave;
-	unsigned int uid = (USERID_START_PC - DE_START_PC) / 2;
-	memcpy(want + uid, have + uid, USERID_WORDS * sizeof(*want));
-	if (memcmp(want, have, DE_WORDS * sizeof(*want)) == 0) {
-		LOG_INFO("dspic30: debug executive already programmed");
+	/* keep what the range holds besides the DE (user IDs on dsPIC30F) */
+	for (size_t i = 0; i < de_words; i++)
+		if (!used[i])
+			want[i] = have[i];
+	if (memcmp(want, have, de_words * sizeof(*want)) == 0) {
+		LOG_INFO("%s: debug executive already programmed", name);
 		goto leave;
 	}
 
-	LOG_INFO("dspic30: programming the debug executive");
-	uint32_t erase[] = { DE_START_PC, DE_WORDS * 3 };
+	LOG_INFO("%s: programming the debug executive", name);
+	uint32_t erase[] = { DE_START_PC, de_words * 3 };
 	result = mchp_ri4_native_script(dspic->native, "EraseTestmemRange",
 		erase, ARRAY_SIZE(erase));
 	if (result == ERROR_OK)
-		result = dspic30_icsp_write(dspic, DE_START_PC, want, DE_WORDS);
+		result = dspic30_icsp_write(dspic, DE_START_PC, want, de_words);
 	if (result == ERROR_OK)
-		result = dspic30_icsp_read(dspic, DE_START_PC, have, DE_WORDS);
+		result = dspic30_icsp_read(dspic, DE_START_PC, have, de_words);
 	if (result == ERROR_OK) {
-		for (size_t i = 0; i < DE_WORDS; i++) {
+		for (size_t i = 0; i < de_words; i++) {
 			if (want[i] != have[i]) {
-				LOG_ERROR("dspic30: debug executive verify failed at PC 0x%06zx: "
+				LOG_ERROR("%s: debug executive verify failed at PC 0x%06zx: "
 					"0x%06" PRIx32 " != 0x%06" PRIx32,
-					DE_START_PC + 2 * i, have[i], want[i]);
+					name, DE_START_PC + 2 * i, have[i], want[i]);
 				result = ERROR_FAIL;
 				break;
 			}
@@ -321,6 +400,7 @@ leave:
 done:
 	free(want);
 	free(have);
+	free(used);
 	return result;
 }
 
@@ -332,14 +412,16 @@ int dspic30_attach(struct mchp_ri4_dspic30 *dspic)
 	if (dspic->de_path)
 		result = dspic30_load_de(dspic);
 	else
-		LOG_WARNING("dspic30: no -debug-exec given, assuming the executive is programmed");
+		LOG_WARNING("%s: no -debug-exec given, assuming the executive is programmed",
+			dspic->family->name);
 	if (result != ERROR_OK)
 		return result;
 	result = mchp_ri4_native_script(dspic->native, "EnterDebugMode", NULL, 0);
 	if (result != ERROR_OK) {
-		LOG_ERROR("dspic30: the debug executive did not start. The flash image probably "
+		LOG_ERROR("%s: the debug executive did not start. The flash image probably "
 			"has debugging disabled (FICD BKBUG = 1) or selects another ICS pair. "
-			"Program it with: mchp_ri4 program <target> app.hex verify");
+			"Program it with: mchp_ri4 program <target> app.hex verify",
+			dspic->family->name);
 		return result;
 	}
 	uint8_t reply[8];
@@ -350,7 +432,8 @@ int dspic30_attach(struct mchp_ri4_dspic30 *dspic)
 		return result;
 	if (length >= 4) {
 		dspic->de_version = get_u32_le(reply);
-		LOG_INFO("dspic30: debug executive version 0x%08" PRIx32, dspic->de_version);
+		LOG_INFO("%s: debug executive version 0x%08" PRIx32, dspic->family->name,
+			dspic->de_version);
 	}
 	return ERROR_OK;
 }
@@ -366,12 +449,32 @@ int dspic30_is_halted(struct mchp_ri4_dspic30 *dspic, bool *halted)
 	if (length < 4)
 		return ERROR_FAIL;
 	*halted = get_u32_le(reply) == HALT_MAGIC;
+	LOG_DEBUG("%s: halt status 0x%08" PRIx32, dspic->family->name, get_u32_le(reply));
 	return ERROR_OK;
+}
+
+/* Halt and SingleStep return before the CPU is back in the executive; until
+ * GetHaltStatus says so, the dsPIC33F DE answers no other command (a GetPC
+ * right after SingleStep stalls the probe). MPLAB polls the same way. */
+static int dspic30_wait_halted(struct mchp_ri4_dspic30 *dspic, const char *what)
+{
+	for (unsigned int tries = 0; tries < 200; tries++) {
+		bool halted = false;
+		int result = dspic30_is_halted(dspic, &halted);
+		if (result != ERROR_OK)
+			return result;
+		if (halted)
+			return ERROR_OK;
+		alive_sleep(5);
+	}
+	LOG_ERROR("%s: the CPU did not stop after %s", dspic->family->name, what);
+	return ERROR_TARGET_TIMEOUT;
 }
 
 int dspic30_halt(struct mchp_ri4_dspic30 *dspic)
 {
-	return mchp_ri4_native_script(dspic->native, "Halt", NULL, 0);
+	int result = mchp_ri4_native_script(dspic->native, "Halt", NULL, 0);
+	return result == ERROR_OK ? dspic30_wait_halted(dspic, "Halt") : result;
 }
 
 int dspic30_run(struct mchp_ri4_dspic30 *dspic)
@@ -381,7 +484,16 @@ int dspic30_run(struct mchp_ri4_dspic30 *dspic)
 
 int dspic30_step(struct mchp_ri4_dspic30 *dspic)
 {
-	return mchp_ri4_native_script(dspic->native, "SingleStep", NULL, 0);
+	int result = mchp_ri4_native_script(dspic->native, "SingleStep", NULL, 0);
+	if (result != ERROR_OK)
+		return result;
+	/* The DE answers over PGC/PGD in software: after a step it needs time
+	 * to get back to its command loop, the longer the slower the CPU clock
+	 * (a dsPIC33F on FRC runs at 3.7 MIPS). A command sent before that
+	 * desynchronises the link and hangs the probe; GetHaltStatus does not
+	 * ask the DE, so it cannot tell. */
+	alive_sleep(20);
+	return dspic30_wait_halted(dspic, "SingleStep");
 }
 
 int dspic30_get_pc(struct mchp_ri4_dspic30 *dspic, uint32_t *pc)
@@ -420,11 +532,12 @@ static int dspic30_ram_write(struct mchp_ri4_dspic30 *dspic, uint32_t address,
 		ARRAY_SIZE(params), data, length);
 }
 
-static int dspic30_saved_for(uint32_t address)
+static int dspic30_saved_for(const struct mchp_ri4_dspic30 *dspic, uint32_t address)
 {
-	for (size_t i = 0; i < ARRAY_SIZE(dspic30_remap); i++)
-		if (dspic30_remap[i].address == (address & ~1U))
-			return dspic30_remap[i].saved + (address & 1U);
+	const struct dspic_family *f = dspic->family;
+	for (size_t i = 0; i < f->remap_count; i++)
+		if (f->remap[i].address == (address & ~1U))
+			return f->remap[i].saved + (address & 1U);
 	return -1;
 }
 
@@ -437,15 +550,15 @@ static int dspic30_data_read(struct mchp_ri4_dspic30 *dspic, uint32_t address,
 		return result;
 	bool remapped = false;
 	for (uint32_t i = 0; i < length && !remapped; i++)
-		remapped = dspic30_saved_for(address + i) >= 0;
+		remapped = dspic30_saved_for(dspic, address + i) >= 0;
 	if (!remapped)
 		return ERROR_OK;
-	uint8_t saved[DE_SAVE_BYTES];
+	uint8_t saved[DE_SAVE_MAX];
 	result = dspic30_ram_read(dspic, DE_SAVE_START, saved, sizeof(saved));
 	if (result != ERROR_OK)
 		return result;
 	for (uint32_t i = 0; i < length; i++) {
-		int s = dspic30_saved_for(address + i);
+		int s = dspic30_saved_for(dspic, address + i);
 		if (s >= 0)
 			buffer[i] = saved[s - DE_SAVE_START];
 	}
@@ -457,7 +570,7 @@ static int dspic30_data_write(struct mchp_ri4_dspic30 *dspic, uint32_t address,
 {
 	uint32_t i = 0;
 	while (i < length) {
-		int s = dspic30_saved_for(address + i);
+		int s = dspic30_saved_for(dspic, address + i);
 		if (s >= 0) {
 			int result = dspic30_ram_write(dspic, s, buffer + i, 1);
 			if (result != ERROR_OK)
@@ -466,7 +579,7 @@ static int dspic30_data_write(struct mchp_ri4_dspic30 *dspic, uint32_t address,
 			continue;
 		}
 		uint32_t run = 1;
-		while (i + run < length && dspic30_saved_for(address + i + run) < 0)
+		while (i + run < length && dspic30_saved_for(dspic, address + i + run) < 0)
 			run++;
 		int result = dspic30_ram_write(dspic, address + i, buffer + i, run);
 		if (result != ERROR_OK)
@@ -568,11 +681,16 @@ static int dspic30_de_read_eedata(struct mchp_ri4_dspic30 *dspic, uint32_t pc,
 static int dspic30_de_write_panel(struct mchp_ri4_dspic30 *dspic, uint32_t panel_pc,
 	const uint32_t *words)
 {
-	uint8_t packed[PANEL_BYTES];
-	dspic30_pack(words, PANEL_WORDS, packed);
+	const uint32_t panel_words = dspic->family->panel_words;
+	uint8_t *packed = malloc(panel_words * 3);
+	if (!packed)
+		return ERROR_FAIL;
+	dspic30_pack(words, panel_words, packed);
 	uint32_t params[] = { panel_pc };
-	return mchp_ri4_native_script_download(dspic->native, "WriteProgmemDE",
-		params, ARRAY_SIZE(params), packed, sizeof(packed));
+	int result = mchp_ri4_native_script_download(dspic->native, "WriteProgmemDE",
+		params, ARRAY_SIZE(params), packed, panel_words * 3);
+	free(packed);
+	return result;
 }
 
 int dspic30_read_word(struct mchp_ri4_dspic30 *dspic, uint32_t pc, uint32_t *word)
@@ -597,9 +715,11 @@ static int dspic30_program_read(struct mchp_ri4_dspic30 *dspic, uint32_t address
 	if (!words)
 		return ERROR_FAIL;
 	int result;
-	if (end_pc <= FLASH_END_PC)
+	const struct dspic_family *f = dspic->family;
+	if (end_pc <= dspic->flash_end_pc)
 		result = dspic30_de_read_words(dspic, first_pc, words, count);
-	else if (first_pc >= EEDATA_START_PC && end_pc <= EEDATA_END_PC)
+	else if (f->eedata_end_pc > f->eedata_start_pc && first_pc >= f->eedata_start_pc &&
+			end_pc <= f->eedata_end_pc)
 		result = dspic30_de_read_eedata(dspic, first_pc, words, count);
 	else
 		result = ERROR_TARGET_RESOURCE_NOT_AVAILABLE;
@@ -620,22 +740,29 @@ static int dspic30_program_write(struct mchp_ri4_dspic30 *dspic, uint32_t addres
 	uint32_t offset = address - DSPIC30_PROGRAM_BASE;
 	uint32_t end_pc = (offset + length + 3) / 4 * 2;
 	uint32_t first_pc = offset / 4 * 2;
+	const char *name = dspic->family->name;
 	if (first_pc >= CONFIG_START_PC) {
-		LOG_WARNING("dspic30: configuration words are not written in debug mode "
-			"(use mchp_ri4 program), skipped PC 0x%06" PRIx32, first_pc);
+		LOG_WARNING("%s: configuration words are not written in debug mode "
+			"(use mchp_ri4 program), skipped PC 0x%06" PRIx32, name, first_pc);
 		return ERROR_OK;
 	}
-	if (end_pc > FLASH_END_PC) {
-		LOG_ERROR("dspic30: write outside program flash at PC 0x%06" PRIx32, first_pc);
+	if (end_pc > dspic->flash_end_pc) {
+		LOG_ERROR("%s: write outside program flash at PC 0x%06" PRIx32, name, first_pc);
 		return ERROR_TARGET_RESOURCE_NOT_AVAILABLE;
 	}
-	uint32_t words[PANEL_WORDS];
-	for (uint32_t panel = first_pc & ~(PANEL_PC - 1); panel < end_pc; panel += PANEL_PC) {
-		int result = dspic30_de_read_words(dspic, panel, words, PANEL_WORDS);
+	const uint32_t panel_words = dspic->family->panel_words;
+	const uint32_t panel_pc = 2 * panel_words;
+	uint32_t *words = malloc(panel_words * sizeof(*words));
+	if (!words)
+		return ERROR_FAIL;
+	int result = ERROR_OK;
+	for (uint32_t panel = first_pc / panel_pc * panel_pc;
+			result == ERROR_OK && panel < end_pc; panel += panel_pc) {
+		result = dspic30_de_read_words(dspic, panel, words, panel_words);
 		if (result != ERROR_OK)
-			return result;
+			break;
 		bool changed = false;
-		for (uint32_t w = 0; w < PANEL_WORDS; w++) {
+		for (uint32_t w = 0; w < panel_words; w++) {
 			uint32_t word_offset = 2 * panel + 4 * w;	/* bus offset of the word */
 			for (unsigned int b = 0; b < 3; b++) {
 				uint32_t at = word_offset + b;
@@ -650,13 +777,11 @@ static int dspic30_program_write(struct mchp_ri4_dspic30 *dspic, uint32_t addres
 				}
 			}
 		}
-		if (changed) {
+		if (changed)
 			result = dspic30_de_write_panel(dspic, panel, words);
-			if (result != ERROR_OK)
-				return result;
-		}
 	}
-	return ERROR_OK;
+	free(words);
+	return result;
 }
 
 int dspic30_read(struct mchp_ri4_dspic30 *dspic, uint32_t address,
@@ -705,11 +830,11 @@ static bool dspic30_region_put(struct dspic30_region *r, uint32_t pc, uint32_t w
 static int dspic30_region_alloc(struct dspic30_region *r, uint32_t start, uint32_t end,
 	uint32_t blank)
 {
-	size_t n = (end - start) / 2;
+	size_t n = end > start ? (end - start) / 2 : 0;
 	r->start_pc = start;
-	r->end_pc = end;
-	r->words = malloc(n * sizeof(*r->words));
-	r->used = calloc(n, sizeof(*r->used));
+	r->end_pc = start + 2 * n;
+	r->words = malloc((n ? n : 1) * sizeof(*r->words));
+	r->used = calloc(n ? n : 1, sizeof(*r->used));
 	if (!r->words || !r->used)
 		return ERROR_FAIL;
 	for (size_t i = 0; i < n; i++)
@@ -726,11 +851,12 @@ static void dspic30_region_free(struct dspic30_region *r)
 static int dspic30_program_flash(struct mchp_ri4_dspic30 *dspic,
 	struct dspic30_region *flash, bool verify)
 {
-	size_t rows = (flash->end_pc - flash->start_pc) / 2 / ROW_WORDS;
+	const size_t row_words = dspic->family->row_words;
+	size_t rows = (flash->end_pc - flash->start_pc) / 2 / row_words;
 	for (size_t row = 0; row < rows;) {
 		bool any = false;
-		for (size_t i = 0; i < ROW_WORDS && !any; i++)
-			any = flash->used[row * ROW_WORDS + i];
+		for (size_t i = 0; i < row_words && !any; i++)
+			any = flash->used[row * row_words + i];
 		if (!any) {
 			row++;
 			continue;
@@ -739,16 +865,16 @@ static int dspic30_program_flash(struct mchp_ri4_dspic30 *dspic,
 		size_t first = row;
 		while (row < rows && row - first < 16) {
 			bool used = false;
-			for (size_t i = 0; i < ROW_WORDS && !used; i++)
-				used = flash->used[row * ROW_WORDS + i];
+			for (size_t i = 0; i < row_words && !used; i++)
+				used = flash->used[row * row_words + i];
 			if (!used)
 				break;
 			row++;
 		}
-		uint32_t pc = flash->start_pc + first * ROW_WORDS * 2;
-		size_t count = (row - first) * ROW_WORDS;
-		const uint32_t *words = flash->words + first * ROW_WORDS;
-		LOG_DEBUG("dspic30: program PC 0x%06" PRIx32 ", %zu words", pc, count);
+		uint32_t pc = flash->start_pc + first * row_words * 2;
+		size_t count = (row - first) * row_words;
+		const uint32_t *words = flash->words + first * row_words;
+		LOG_DEBUG("%s: program PC 0x%06" PRIx32 ", %zu words", dspic->family->name, pc, count);
 		int result = dspic30_icsp_write(dspic, pc, words, count);
 		if (result != ERROR_OK)
 			return result;
@@ -759,8 +885,9 @@ static int dspic30_program_flash(struct mchp_ri4_dspic30 *dspic,
 			result = dspic30_icsp_read(dspic, pc, check, count);
 			for (size_t i = 0; result == ERROR_OK && i < count; i++) {
 				if (check[i] != words[i]) {
-					LOG_ERROR("dspic30: verify failed at PC 0x%06zx: 0x%06" PRIx32
-						" != 0x%06" PRIx32, pc + 2 * i, check[i], words[i]);
+					LOG_ERROR("%s: verify failed at PC 0x%06zx: 0x%06" PRIx32
+						" != 0x%06" PRIx32, dspic->family->name, pc + 2 * i,
+						check[i], words[i]);
 					result = ERROR_FAIL;
 				}
 			}
@@ -808,8 +935,9 @@ static int dspic30_program_words16(struct mchp_ri4_dspic30 *dspic, const char *s
 		for (size_t i = 0; result == ERROR_OK && i < count * 2; i++) {
 			bool bad = masked ? (check[i] & ~data[i]) != 0 : check[i] != data[i];
 			if (bad) {
-				LOG_ERROR("dspic30: %s verify failed at PC 0x%06" PRIx32
-					": wrote 0x%04x, read 0x%04x", script, pc + (uint32_t)(i & ~1U),
+				LOG_ERROR("%s: %s verify failed at PC 0x%06" PRIx32
+					": wrote 0x%04x, read 0x%04x", dspic->family->name, script,
+					pc + (uint32_t)(i & ~1U),
 					data[i & ~1U] | data[i | 1U] << 8, check[i & ~1U] | check[i | 1U] << 8);
 				result = ERROR_FAIL;
 			}
@@ -823,12 +951,13 @@ static int dspic30_program_words16(struct mchp_ri4_dspic30 *dspic, const char *s
 int dspic30_program_image(struct mchp_ri4_dspic30 *dspic, struct image *image,
 	bool verify)
 {
+	const struct dspic_family *f = dspic->family;
 	struct dspic30_region flash = { 0 }, eedata = { 0 }, config = { 0 };
-	int result = dspic30_region_alloc(&flash, 0, FLASH_END_PC, 0xffffffU);
+	int result = dspic30_region_alloc(&flash, 0, dspic->flash_end_pc, 0xffffffU);
 	if (result == ERROR_OK)
-		result = dspic30_region_alloc(&eedata, EEDATA_START_PC, EEDATA_END_PC, 0xffffU);
+		result = dspic30_region_alloc(&eedata, f->eedata_start_pc, f->eedata_end_pc, 0xffffU);
 	if (result == ERROR_OK)
-		result = dspic30_region_alloc(&config, CONFIG_START_PC, CONFIG_END_PC, 0xffffU);
+		result = dspic30_region_alloc(&config, CONFIG_START_PC, f->config_end_pc, 0xffffU);
 
 	for (unsigned int s = 0; result == ERROR_OK && s < image->num_sections; s++) {
 		uint32_t size = image->sections[s].size;
@@ -841,8 +970,8 @@ int dspic30_program_image(struct mchp_ri4_dspic30 *dspic, struct image *image,
 		}
 		result = image_read_section(image, s, 0, size, data, &got);
 		if (result == ERROR_OK && (base % 4 || got % 4)) {
-			LOG_ERROR("dspic30: image section at 0x%08" PRIx32 " is not word aligned "
-				"(expected an XC16 .hex: 4 bytes per word at 2 * PC)", base);
+			LOG_ERROR("%s: image section at 0x%08" PRIx32 " is not word aligned "
+				"(expected an XC16 .hex: 4 bytes per word at 2 * PC)", f->name, base);
 			result = ERROR_FAIL;
 		}
 		for (uint32_t off = 0; result == ERROR_OK && off < got; off += 4) {
@@ -851,8 +980,8 @@ int dspic30_program_image(struct mchp_ri4_dspic30 *dspic, struct image *image,
 			if (!dspic30_region_put(&flash, pc, word) &&
 					!dspic30_region_put(&eedata, pc, word & 0xffffU) &&
 					!dspic30_region_put(&config, pc, word & 0xffffU)) {
-				LOG_ERROR("dspic30: image word at PC 0x%06" PRIx32
-					" is outside flash, EEPROM and configuration", pc);
+				LOG_ERROR("%s: image word at PC 0x%06" PRIx32
+					" is outside flash, EEPROM and configuration", f->name, pc);
 				result = ERROR_FAIL;
 			}
 		}
@@ -863,20 +992,21 @@ int dspic30_program_image(struct mchp_ri4_dspic30 *dspic, struct image *image,
 
 	/* As MPLAB does for a debug session: clear BKBUG so that the debug
 	 * executive takes over the part; without it the DE never answers. */
-	if (!config.used[(FICD_PC - CONFIG_START_PC) / 2])
-		dspic30_region_put(&config, FICD_PC, 0xffffU);
-	config.words[(FICD_PC - CONFIG_START_PC) / 2] &= ~FICD_BKBUG;
-	LOG_INFO("dspic30: FICD 0x%04" PRIx32 " (BKBUG cleared for debugging)",
-		config.words[(FICD_PC - CONFIG_START_PC) / 2]);
+	const size_t ficd = (f->ficd_pc - CONFIG_START_PC) / 2;
+	if (!config.used[ficd])
+		dspic30_region_put(&config, f->ficd_pc, 0xffffU);
+	config.words[ficd] &= ~f->ficd_bkbug;
+	LOG_INFO("%s: FICD 0x%04" PRIx32 " (BKBUG cleared for debugging)", f->name,
+		config.words[ficd]);
 
 	result = mchp_ri4_native_enter_programming(dspic->native);
 	if (result != ERROR_OK)
 		goto done;
-	LOG_INFO("dspic30: erasing the chip");
+	LOG_INFO("%s: erasing the chip", f->name);
 	uint32_t codeguard = 0;
 	result = mchp_ri4_native_script(dspic->native, "EraseChip", &codeguard, 1);
 	if (result == ERROR_OK) {
-		LOG_INFO("dspic30: programming flash");
+		LOG_INFO("%s: programming flash", f->name);
 		result = dspic30_program_flash(dspic, &flash, verify);
 	}
 	if (result == ERROR_OK)
@@ -889,7 +1019,7 @@ int dspic30_program_image(struct mchp_ri4_dspic30 *dspic, struct image *image,
 	if (result == ERROR_OK)
 		result = exit_result;
 	if (result == ERROR_OK)
-		LOG_INFO("dspic30: image programmed%s", verify ? " and verified" : "");
+		LOG_INFO("%s: image programmed%s", f->name, verify ? " and verified" : "");
 done:
 	dspic30_region_free(&flash);
 	dspic30_region_free(&eedata);

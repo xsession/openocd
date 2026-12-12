@@ -123,3 +123,41 @@ Requirements on the firmware:
   like the configuration words, and verified by reading back.
 - Writing program memory from GDB (`load`, `set {int}`): uses
   `WriteProgmemDE` panels, the same path as software breakpoints.
+
+## dsPIC33F (work in progress)
+
+The same layer serves dsPIC33FJ parts (`dspic_is_supported()` accepts
+`dsPIC30F*` and `dsPIC33FJ*`). The family differences live in
+`struct dspic_family` in `src/target/mchp_ri4_dspic30.c`:
+
+| | dsPIC30F | dsPIC33F |
+|---|---|---|
+| executive | `RIDE_02_*.hex` | `PK3DE_01_A_*.hex` (what MPLAB's PICkit 4 tool mediator assigns to the 33FJ…MC80x/GP80x parts) |
+| executive words erased/written | 0x300 | 0x400 |
+| data EEPROM | yes | none |
+| FICD / BKBUG | 0xf8000c / bit 15 | 0xf8000e / bit 7 |
+| erase page / write row | 32 / 32 words | 512 / 64 words |
+| extra remap | – | OSCCON 0x742 -> 0x83c |
+
+Words of the executive range that the hex file does not cover keep what the
+chip already holds. Program memory ends at the size in the part name (for
+example 128 KB -> PC 0x15800). Example: `examples/microchip/dspic33fj128mc802-pickit4-debug.cfg`
+(3.3 V from the probe, low-voltage ICSP).
+
+Verified on a dsPIC33FJ128MC804 (DEVID 0x062B) with a PICkit 4: device ID,
+full flash/config read-back, executive programming, image programming with
+BKBUG cleared, EnterDebugMode, executive version 0x00020101, halt, PC read
+and write, register and RAM read/write, emulation register reads
+(`mchp_ri4 script mchp.cpu ReadEmu upload 64 0xfd0000 64`).
+
+**Not working yet: run and step.** Every resume through the executive takes
+an address-error trap (INTTREG 0x0D02) before the first instruction of the
+program, whatever the PC, W15, SPLIM, RCOUNT or INTCON1 values, with or
+without the PLL, and with a minimal assembly loop. Patching the executive's
+second-ADC write, OSCCON writes and extra 0xFD0034 bits out did not change
+it. Single steps can also leave the probe unresponsive until it is
+replugged. What MPLAB sets up before a run on these parts is still unknown.
+
+`mchp_ri4 script <target> <name> download <hexbytes> [param ...]` runs a
+catalog script with a download payload, which helps with experiments like
+the ones above.

@@ -116,6 +116,8 @@ a PICkit 4 or ICD 4 itself and serves GDB (`pic30-elf-gdb`) with halt, step,
 breakpoints, registers and memory. See
 [`docs/development/dspic30_debug.md`](docs/development/dspic30_debug.md) and
 `examples/microchip/dspic30f5011-pickit4-debug.cfg`.
+dsPIC33FJ parts use the same layer (`examples/microchip/dspic33fj128mc802-pickit4-debug.cfg`);
+halt, registers and memory work there, run and step do not yet.
 
 ## Repository map
 

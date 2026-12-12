@@ -95,7 +95,7 @@ static int mchp_ri4_parse_u32(const char *text, uint32_t *value)
 static bool mchp_ri4_is_dspic30(const struct mchp_ri4_bridge *bridge)
 {
 	return strcasecmp(bridge->family, "dsPIC30F") == 0 ||
-		strncasecmp(bridge->processor, "dsPIC30F", 8) == 0;
+		dspic_is_supported(bridge->processor);
 }
 
 static int mchp_ri4_start_session(struct mchp_ri4_bridge *bridge)
@@ -118,7 +118,8 @@ static int mchp_ri4_start_session(struct mchp_ri4_bridge *bridge)
 	if (result == ERROR_OK)
 		mchp_ri4_native_get_caps(bridge->native, &bridge->caps);
 	if (result == ERROR_OK && mchp_ri4_is_dspic30(bridge))
-		result = dspic30_create(&bridge->dspic, bridge->native, bridge->debug_exec);
+		result = dspic30_create(&bridge->dspic, bridge->native, bridge->processor,
+			bridge->debug_exec);
 	return result;
 }
 
@@ -868,6 +869,9 @@ static int mchp_ri4_image(struct target *target, const char *path,
 			if (result == ERROR_OK)
 				result = dspic30_attach(bridge->dspic);
 			if (result == ERROR_OK) {
+				/* a chip whose old image kept the executive from starting
+				 * failed examination; it is usable now */
+				target_set_examined(target);
 				target->state = TARGET_HALTED;
 				target->debug_reason = DBG_REASON_DBGRQ;
 				register_cache_invalidate(bridge->core_cache);
@@ -963,8 +967,8 @@ COMMAND_HANDLER(mchp_ri4_handle_verify)
 
 COMMAND_HANDLER(mchp_ri4_handle_script)
 {
-	/* target name [upload length] [param ...]: run one catalog script and
-	 * print its status data, or the uploaded bytes */
+	/* target name [upload length | download hexbytes] [param ...]: run one
+	 * catalog script and print its status data, or the uploaded bytes */
 	if (CMD_ARGC < 2)
 		return ERROR_COMMAND_SYNTAX_ERROR;
 	struct target *target = get_target(CMD_ARGV[0]);
@@ -975,8 +979,24 @@ COMMAND_HANDLER(mchp_ri4_handle_script)
 		return ERROR_TARGET_NOT_EXAMINED;
 	unsigned int first = 2;
 	uint32_t upload = 0;
+	uint8_t download[256];
+	size_t download_len = 0;
 	if (CMD_ARGC >= 4 && strcmp(CMD_ARGV[2], "upload") == 0) {
 		COMMAND_PARSE_NUMBER(u32, CMD_ARGV[3], upload);
+		first = 4;
+	} else if (CMD_ARGC >= 4 && strcmp(CMD_ARGV[2], "download") == 0) {
+		/* hex bytes, e.g. 0000ff04 */
+		const char *hex = CMD_ARGV[3];
+		size_t digits = strlen(hex);
+		if (digits % 2 || digits / 2 > sizeof(download))
+			return ERROR_COMMAND_ARGUMENT_INVALID;
+		for (size_t i = 0; i < digits / 2; i++) {
+			unsigned int byte;
+			if (sscanf(hex + 2 * i, "%2x", &byte) != 1)
+				return ERROR_COMMAND_ARGUMENT_INVALID;
+			download[i] = byte;
+		}
+		download_len = digits / 2;
 		first = 4;
 	}
 	uint32_t params[8];
@@ -990,6 +1010,12 @@ COMMAND_HANDLER(mchp_ri4_handle_script)
 	if (!data)
 		return ERROR_FAIL;
 	size_t length = upload;
+	if (download_len) {
+		int result = mchp_ri4_native_script_download(bridge->native, CMD_ARGV[1],
+			params, count, download, download_len);
+		free(data);
+		return result;
+	}
 	int result = upload ?
 		mchp_ri4_native_script_upload(bridge->native, CMD_ARGV[1], params, count, data, upload) :
 		mchp_ri4_native_script_reply(bridge->native, CMD_ARGV[1], params, count, data, 512, &length);
@@ -1009,7 +1035,7 @@ static const struct command_registration mchp_ri4_exec_command_handlers[] = {
 		.handler = mchp_ri4_handle_script,
 		.mode = COMMAND_EXEC,
 		.help = "run one script of the catalog and print its result or upload data",
-		.usage = "target name [upload length] [param ...]",
+		.usage = "target name [upload length | download hexbytes] [param ...]",
 	},
 	{
 		.name = "configure",

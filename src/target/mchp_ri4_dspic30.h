@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 
 /*
- * dsPIC30F debugging through a PICkit 4 / ICD 4 (RI4) and the Microchip
- * debug executive (DE).
+ * dsPIC30F and dsPIC33F debugging through a PICkit 4 / ICD 4 (RI4) and the
+ * Microchip debug executive (DE).
  *
  * Addresses follow the GDB pic30 convention:
  *   0x00000000-0x0000ffff  data memory (SFRs and RAM)
@@ -42,8 +42,10 @@ enum dspic30_reg {
 	DSPIC30_NUM_REGS
 };
 
+/* dsPIC30F and dsPIC33FJ parts (the processor name decides the family). */
+bool dspic_is_supported(const char *processor);
 int dspic30_create(struct mchp_ri4_dspic30 **out, struct mchp_ri4_native *native,
-	const char *debug_exec_path);
+	const char *processor, const char *debug_exec_path);
 void dspic30_free(struct mchp_ri4_dspic30 *dspic);
 
 const char *dspic30_reg_name(unsigned int reg);
