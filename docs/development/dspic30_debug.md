@@ -124,7 +124,7 @@ Requirements on the firmware:
 - Writing program memory from GDB (`load`, `set {int}`): uses
   `WriteProgmemDE` panels, the same path as software breakpoints.
 
-## dsPIC33F (work in progress)
+## dsPIC33F
 
 The same layer serves dsPIC33FJ parts (`dspic_is_supported()` accepts
 `dsPIC30F*` and `dsPIC33FJ*`). The family differences live in
@@ -146,18 +146,21 @@ example 128 KB -> PC 0x15800). Example: `examples/microchip/dspic33fj128mc802-pi
 
 Verified on a dsPIC33FJ128MC804 (DEVID 0x062B) with a PICkit 4: device ID,
 full flash/config read-back, executive programming, image programming with
-BKBUG cleared, EnterDebugMode, executive version 0x00020101, halt, PC read
-and write, register and RAM read/write, emulation register reads
-(`mchp_ri4 script mchp.cpu ReadEmu upload 64 0xfd0000 64`).
+BKBUG cleared, EnterDebugMode, executive version 0x00020101, halt, run,
+single step, software breakpoints, PC read and write, register and RAM
+read/write, emulation register reads
+(`mchp_ri4 script mchp.cpu ReadEmu upload 64 0xfd0000 64`), and a
+`pic30-elf-gdb` session (break, bt, finish, next, stepi, print and set var).
 
-**Not working yet: run and step.** Every resume through the executive takes
-an address-error trap (INTTREG 0x0D02) before the first instruction of the
-program, whatever the PC, W15, SPLIM, RCOUNT or INTCON1 values, with or
-without the PLL, and with a minimal assembly loop. Patching the executive's
-second-ADC write, OSCCON writes and extra 0xFD0034 bits out did not change
-it. Single steps can also leave the probe unresponsive until it is
-replugged. What MPLAB sets up before a run on these parts is still unknown.
+**Link with the device linker script.** On dsPIC33F, PC 0x100-0x1FF is the
+reserved word and the alternate vector table. Code placed there (for
+example by linking without `p33FJ*.gld`, which falls back to a dsPIC30-style
+layout with code from PC 0x100) takes an address-error trap
+(INTTREG 0x0D02) as soon as the executive resumes it, so run and step look
+broken while the chip is fine. Build with
+`-Wl,--script=p33FJ128MC804.gld,--defsym=__ICD2RAM=1` (or the matching part)
+and check that `__reset` is at PC 0x200 or above.
 
 `mchp_ri4 script <target> <name> download <hexbytes> [param ...]` runs a
-catalog script with a download payload, which helps with experiments like
-the ones above.
+catalog script with a download payload, which helps with executive
+experiments.
