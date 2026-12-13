@@ -1,0 +1,79 @@
+{
+    // cortex-debug launch configurations for NUCLEO-G071RB and NUCLEO-L476RG
+    // on their on-board ST-LINK/V2-1, with OpenOCD's native Cortex-M and
+    // STM32 flash support. Copy into .vscode/launch.json and adjust the
+    // paths marked below.
+    //
+    // Several boards on one host: each configuration picks its probe by the
+    // ST-LINK USB serial, which nucleo-*-stlink.cfg turns into OpenOCD's
+    // `adapter serial`. cortex-debug's "serialNumber" is NOT forwarded to
+    // OpenOCD, so set STLINK_SERIAL in openOCDPreConfigLaunchCommands.
+    // List the serials with
+    //   ls /dev/serial/by-id/ | grep STLink
+    // Both sessions can run at the same time; cortex-debug gives each its
+    // own GDB/telnet ports.
+    //
+    // Build the demo first: examples/st/fw/build.sh (ARM_GCC_BIN=<dir of
+    // arm-none-eabi-gcc>). SVD files are not bundled: get STM32G071.svd and
+    // STM32L4x6.svd from ST's device pack and set "svdFile".
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "NUCLEO-G071RB: ST-LINK (OpenOCD)",
+            "type": "cortex-debug",
+            "request": "launch",
+            "servertype": "openocd",
+            "cwd": "${workspaceFolder}",
+            "executable": "${workspaceFolder}/examples/st/fw/build/nucleo-g071rb.elf",
+            "armToolchainPath": "/path/to/arm-none-eabi/bin",          // arm-none-eabi-gdb, objdump, nm
+            "serverpath": "/path/to/openocd",                          // embeddyn OpenOCD build
+            "searchDir": ["${workspaceFolder}/tcl"],
+            "configFiles": ["examples/st/nucleo-g071rb-stlink.cfg"],
+            "openOCDPreConfigLaunchCommands": ["set STLINK_SERIAL <G071RB ST-LINK serial>"],
+            "device": "STM32G071RB",
+            // "svdFile": "/path/to/STM32G071.svd",
+            "runToEntryPoint": "main",
+            "liveWatch": { "enabled": true, "samplesPerSecond": 4 }
+        },
+        {
+            "name": "NUCLEO-L476RG: ST-LINK (OpenOCD)",
+            "type": "cortex-debug",
+            "request": "launch",
+            "servertype": "openocd",
+            "cwd": "${workspaceFolder}",
+            "executable": "${workspaceFolder}/examples/st/fw/build/nucleo-l476rg.elf",
+            "armToolchainPath": "/path/to/arm-none-eabi/bin",
+            "serverpath": "/path/to/openocd",
+            "searchDir": ["${workspaceFolder}/tcl"],
+            "configFiles": ["examples/st/nucleo-l476rg-stlink.cfg"],
+            "openOCDPreConfigLaunchCommands": ["set STLINK_SERIAL <L476RG ST-LINK serial>"],
+            "device": "STM32L476RG",
+            // "svdFile": "/path/to/STM32L4x6.svd",
+            "runToEntryPoint": "main",
+            "liveWatch": { "enabled": true, "samplesPerSecond": 4 }
+        },
+        {
+            // Attach to a board that is already running, without flashing.
+            "name": "NUCLEO-L476RG: attach (OpenOCD)",
+            "type": "cortex-debug",
+            "request": "attach",
+            "servertype": "openocd",
+            "cwd": "${workspaceFolder}",
+            "executable": "${workspaceFolder}/examples/st/fw/build/nucleo-l476rg.elf",
+            "armToolchainPath": "/path/to/arm-none-eabi/bin",
+            "serverpath": "/path/to/openocd",
+            "searchDir": ["${workspaceFolder}/tcl"],
+            "configFiles": ["examples/st/nucleo-l476rg-stlink.cfg"],
+            "openOCDPreConfigLaunchCommands": ["set STLINK_SERIAL <L476RG ST-LINK serial>"],
+            "liveWatch": { "enabled": true, "samplesPerSecond": 4 }
+        }
+    ],
+    "compounds": [
+        {
+            // cortex-debug runs Live Watch in one session at a time: the
+            // second session shows an error toast and debugs without it.
+            "name": "Both NUCLEO boards",
+            "configurations": ["NUCLEO-G071RB: ST-LINK (OpenOCD)", "NUCLEO-L476RG: ST-LINK (OpenOCD)"]
+        }
+    ]
+}

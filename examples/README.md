@@ -32,6 +32,8 @@ the example files.
 | `cmsis-dap-swd.cfg` | A minimal CMSIS-DAP probe using SWD. |
 | `ftdi-jtag.cfg` | A minimal FTDI-style JTAG setup. |
 | `stlink-stm32f4.cfg` | A simple ST-Link plus STM32F4 example. |
+| `st/nucleo-g071rb-stlink.cfg`, `st/nucleo-l476rg-stlink.cfg` | NUCLEO-G071RB / NUCLEO-L476RG on the on-board ST-LINK, probe picked by `STLINK_SERIAL`. |
+| `st/nucleo-stm32-cortex-debug.launch.json`, `st/fw/` | cortex-debug launch files and a demo program for both Nucleo boards (see `docs/usage/stm32_nucleo_stlink.md`). |
 | `program-xds100.cfg` | A reusable TI XDS100 wrapper for programming a selected target. |
 | `mspm0c1104-xds100v2.cfg` | Experimental MSPM0C1104 SWD through a rewired XDS100v2. |
 | `c2000/*.cfg` | TI C2000 examples using XDS100v2 or XDS100v3 probes. |
