@@ -94,6 +94,8 @@ npm run electron
 
 The Electron main process starts the bridge as a child process, injects its dynamic WebSocket URL into the renderer, and terminates the bridge when the application exits. The browser-oriented settings storage intentionally keeps the default bridge URL instead of persisting this temporary desktop port.
 
+`starter.bat` / `starter.sh` next to this README launch the same app with less ceremony: dependencies are installed (`npm ci`) and the project rebuilt (`npm run build`) only when missing or stale. `starter --check` verifies the setup without launching, `starter --browser` runs the bundled `dist-electron/server.mjs` on `OPENOCD_GUI_PORT` (default 4500) and opens the page in a browser, and `--rebuild` forces a rebuild.
+
 ### Package the desktop app
 
 ```sh
