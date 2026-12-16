@@ -18,6 +18,8 @@
     "dist:win": "npm run build && electron-builder --win",
     "preview": "vite preview",
     "start": "tsx server/index.ts",
+    "mplabx": "tsx server/mplabxCli.ts",
+    "ccs": "tsx server/ccsCli.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

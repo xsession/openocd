@@ -1,3 +1,8 @@
+import type { MplabxImportResult } from './mplabx';
+import type { CcsImportResult } from './ccs';
+import type { CcsGenerateRequest, CcsSetupReport } from './ccsSetup';
+import type { VscodeGenerateRequest, VscodeSetupReport } from './vscodeSetup';
+
 export interface ConfigItem {
   path: string;
   name: string;
@@ -46,6 +51,11 @@ export interface BridgeStatus {
   openOcdVersion?: string;
 }
 
+export type ProjectKind = 'mplabx' | 'ccs';
+export type ProjectImportResult = MplabxImportResult | CcsImportResult;
+export type VscodeGeneratePayload = VscodeGenerateRequest | CcsGenerateRequest;
+export type VscodeSetupPayload = VscodeSetupReport | CcsSetupReport;
+
 export type ClientMessage =
   | { type: 'connect'; host: string; port: number }
   | { type: 'disconnect' }
@@ -54,7 +64,9 @@ export type ClientMessage =
   | { type: 'stopProcess' }
   | { type: 'scanConfigs'; id: string; root?: string }
   | { type: 'scanAdapters'; id: string }
-  | { type: 'readFile'; id: string; path: string };
+  | { type: 'readFile'; id: string; path: string }
+  | { type: 'importProject'; id: string; kind: ProjectKind; root: string }
+  | { type: 'generateVscode'; id: string; kind: ProjectKind; request: VscodeGeneratePayload };
 
 export type ServerMessage =
   | { type: 'status'; status: BridgeStatus }
@@ -62,6 +74,8 @@ export type ServerMessage =
   | { type: 'configs'; id: string; catalog?: ConfigCatalog; error?: string }
   | { type: 'adapters'; id: string; adapters?: DetectedAdapter[]; error?: string }
   | { type: 'file'; id: string; path: string; content?: string; error?: string }
+  | { type: 'projectImport'; id: string; kind: ProjectKind; result?: ProjectImportResult; error?: string }
+  | { type: 'vscodeSetup'; id: string; report?: VscodeSetupPayload; error?: string }
   | { type: 'processOutput'; stream: 'stdout' | 'stderr'; data: string }
   | { type: 'serverEvent'; event: string; data?: string }
   | { type: 'error'; message: string };

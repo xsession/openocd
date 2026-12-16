@@ -147,3 +147,20 @@ memory model require `2`.
 For C28x, memory payload bytes are only a transfer encoding: each pair of
 little-endian RSP bytes represents one 16-bit target word. Do not double the
 word address before sending an RSP memory or breakpoint packet to OpenOCD.
+
+## Automated Project Setup
+
+The OpenOCD Studio GUI (`gui/`) and its CLIs can generate this setup from an
+existing firmware project instead of writing `launch.json` by hand:
+
+- `npm run mplabx -- import|generate <folder>` — MPLAB X `.X` projects
+  (dsPIC33F over PICkit 4/ICD 4 through the `mchp_ri4` layer).
+- `npm run ccs -- import|generate <folder>` — Code Composer Studio projects
+  (`.cproject`/`.ccsproject`/`.ccxml`, classic and Theia layouts): ARM
+  Cortex-M, C2000/C28x and MSP430 devices are classified automatically and
+  matched to `tcl/interface`, `tcl/target` and `tcl/board` entries.
+
+Both write `.vscode/launch.json`, `.vscode/tasks.json` and per-project OpenOCD
+configs under the chosen workspace root, resolving the OpenOCD binary, script
+tree, GDB toolchain, SVD files and (for C2000) `hex2000` from the local
+machine. See `gui/README.md` for details.

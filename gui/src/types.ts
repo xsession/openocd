@@ -1,6 +1,7 @@
 export type PageId =
   | 'overview'
   | 'setup'
+  | 'project'
   | 'console'
   | 'targets'
   | 'memory'

@@ -6,7 +6,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { BridgeStatus, ClientMessage, ConfigCatalog, ConfigItem, ServerMessage } from '../shared/protocol';
+import type { CcsGenerateRequest } from '../shared/ccsSetup';
+import type { VscodeGenerateRequest } from '../shared/vscodeSetup';
 import { scanConnectedAdapters } from './adapters';
+import { generateVscodeSetup, importMplabxProject } from './mplabx';
+import { generateCcsVscodeSetup, importCcsProject } from './ccs';
 
 const serverDir = path.dirname(fileURLToPath(import.meta.url));
 const guiRoot = path.resolve(serverDir, '..');
@@ -362,6 +366,28 @@ async function handleMessage(ws: WebSocket, raw: string): Promise<void> {
       case 'readFile':
         await handleFileRead(ws, message.id, message.path);
         break;
+      case 'importProject': {
+        try {
+          const result = message.kind === 'ccs'
+            ? await importCcsProject(message.root)
+            : await importMplabxProject(message.root);
+          send(ws, { type: 'projectImport', id: message.id, kind: message.kind, result });
+        } catch (error) {
+          send(ws, { type: 'projectImport', id: message.id, kind: message.kind, error: error instanceof Error ? error.message : String(error) });
+        }
+        break;
+      }
+      case 'generateVscode': {
+        try {
+          const report = message.kind === 'ccs'
+            ? await generateCcsVscodeSetup(message.request as CcsGenerateRequest)
+            : await generateVscodeSetup(message.request as VscodeGenerateRequest);
+          send(ws, { type: 'vscodeSetup', id: message.id, report });
+        } catch (error) {
+          send(ws, { type: 'vscodeSetup', id: message.id, error: error instanceof Error ? error.message : String(error) });
+        }
+        break;
+      }
     }
   } catch (error) {
     send(ws, { type: 'error', message: error instanceof Error ? error.message : String(error) });

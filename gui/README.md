@@ -32,6 +32,7 @@ on the Overview, and the run-control buttons are off.
 - NAND flash, RTOS awareness, PLD bitstream loading, and SVF/XSVF boundary-scan playback
 - Exact process/Tcl command auditing (`PROCESS TX`, `TCL TX`, and responses) in the filterable/exportable diagnostics log
 - Persistent user settings
+- MPLAB X and Code Composer Studio project importers that generate a ready-to-use VS Code cortex-debug setup (`.vscode/launch.json`, `tasks.json`, per-project OpenOCD configs)
 
 ## Architecture
 
@@ -110,6 +111,68 @@ npm run dist:win
 This currently produces a portable Windows executable in `release/` using electron-builder. The OpenOCD `tcl/` directory is included as an application resource so configuration discovery remains available when the app is run outside the repository checkout.
 
 If Electron is launched from an environment where `ELECTRON_RUN_AS_NODE` is set globally, the provided launcher scripts remove that variable so the desktop runtime starts correctly.
+
+## Project importers (VS Code setup generation)
+
+The **Project** page imports firmware projects and generates a complete VS Code
+debugging setup under `<workspace>/.vscode/`:
+
+- `launch.json` — cortex-debug `launch` and `attach` configurations per project
+- `tasks.json` — “Flash …” tasks that run plain OpenOCD `program` + verify
+- `openocd/<name>-debug.cfg` / `<name>-program.cfg` (MPLAB X) or `<name>-target.cfg` (CCS)
+- `renode/<name>.resc` (+ `<name>-img/*.bin` for dsPIC) — embeddyn Renode sessions, opt-in
+
+### embeddyn Renode sessions (`--renode` / “Renode” checkbox)
+
+Both importers can additionally generate a Renode-based debug session per
+supported device — no probe required, firmware runs in the embeddyn Renode
+build (`externals/renode/output/embeddyn-renode/renode.exe`, override with
+`EMBEDDYN_RENODE`):
+
+- `renode/<name>.resc` — machine + platform description + firmware load +
+  `machine StartGdbServer <port>` (ports start at 3334).
+- A cortex-debug **attach** configuration (`servertype: "external"`,
+  `gdbTarget: localhost:<port>`) merged into `launch.json`.
+- A `Renode: <name>` task in `tasks.json` that starts headless Renode.
+
+Device→platform/loader mapping reuses embeddyn's mcu_emu profiles
+(`embeddyn/agents/mcu_emu/profiles/*.json`): TI parts load the ELF with
+`cpu LoadTIProgram`, Cortex-M parts with `sysbus LoadELF`, and dsPIC33F parts
+get their Intel HEX converted into `sysbus LoadBinary` bus images (the
+generator parses the HEX itself — no Python needed at Renode time). Devices
+without a profile produce a warning, not a failure.
+
+### MPLAB X (`.X` projects)
+
+Scans an MPLAB X workspace for `nbproject` configurations and makefiles, reads
+the target device and build artifacts, and generates configs for the Microchip
+RI4 (`mchp_ri4`) debug layer — dsPIC33FJ128MC802 is fully supported; other
+devices produce warnings. Requires the PICkit 4 / ICD 4 debug pack firmware
+under `~/.mchp_packs` (debug executive + scripts catalog are resolved
+automatically) and a `pic30-elf-gdb` built via `tools/gdb-mcu/build.sh`.
+
+### Code Composer Studio (`.cproject`/`.ccsproject`/`.ccxml`)
+
+Scans a folder for Eclipse-style CCS projects (classic and Theia layouts),
+reads the `.ccxml` target configuration (probe, device, transport, speed) and
+the `.cproject` build configurations, classifies the device into an OpenOCD
+target family, and generates the matching interface/target cfg:
+
+- **ARM Cortex-M** (MSPM0, TMS570, Sitara, …): `targetCore: "cortex-m"`,
+  `arm-none-eabi-gdb`, SWD/JTAG from the ccxml.
+- **C2000/C28x** (TMS320F28xxx): `targetCore: "c2000"`, `c28x-elf-gdb`,
+  JTAG with the C28x ICEPick reset workaround; flashing goes through a
+  hex2000 `.out` → `.hex` conversion task when `hex2000.exe` is found.
+- **MSP430 / unknown**: reported but not generated (no target cfgs ship here).
+
+Both importers can also be driven from the CLI:
+
+```sh
+npm run mplabx -- import <folder>
+npm run mplabx -- generate <folder> [--tool pk4|icd4] [--project <name>]... [--dry-run] [--renode]
+npm run ccs -- import <folder>
+npm run ccs -- generate <folder> [--project <name>]... [--ccxml <file>] [--build-config <name>] [--dry-run] [--renode]
+```
 
 ## Notes
 

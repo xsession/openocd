@@ -7,6 +7,7 @@ import { LogsPage } from './components/LogsPage';
 import { MemoryPage } from './components/MemoryPage';
 import { Overview } from './components/Overview';
 import { PeripheralsPage } from './components/PeripheralsPage';
+import { ProjectPage } from './components/ProjectPage';
 import { RegistersPage } from './components/RegistersPage';
 import { RttTracePage } from './components/RttTracePage';
 import { SessionSetup } from './components/SessionSetup';
@@ -18,6 +19,7 @@ import type { PageId } from './types';
 const navigation: Array<{ id: PageId; label: string; hint: string }> = [
   { id: 'overview', label: 'Overview', hint: 'Status and quick actions' },
   { id: 'setup', label: 'Session Setup', hint: 'Launch configurations' },
+  { id: 'project', label: 'Projects', hint: 'MPLAB X / CCS import' },
   { id: 'console', label: 'Console', hint: 'Tcl command interface' },
   { id: 'targets', label: 'Targets', hint: 'Examination and events' },
   { id: 'memory', label: 'Memory', hint: 'Read and write memory' },
@@ -35,6 +37,7 @@ function renderPage(page: PageId, go: (page: PageId) => void) {
   switch (page) {
     case 'overview': return <Overview go={go} />;
     case 'setup': return <SessionSetup go={go} />;
+    case 'project': return <ProjectPage />;
     case 'console': return <ConsolePage />;
     case 'targets': return <TargetsPage />;
     case 'memory': return <MemoryPage />;
