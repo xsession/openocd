@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useOpenOcd } from '../state/OpenOcdContext';
 import { parseFlashBanks } from '../utils/parsing';
 import { tclQuote } from '../utils/tcl';
+import { PathInput } from './PathInput';
 import { Card, Field, OutputPanel } from './common';
 
 export function FlashPage() {
@@ -62,7 +63,7 @@ export function FlashPage() {
 
       <div className="stack">
         <Card title="Program and verify">
-          <Field label="Image file"><input value={image} onChange={event => setImage(event.target.value)} /></Field>
+          <Field label="Image file"><PathInput value={image} onChange={setImage} extensions={['.bin', '.hex', '.elf', '.ihex', '.s19', '.srec']} /></Field>
           <Field label="Offset / address"><input value={offset} onChange={event => setOffset(event.target.value)} placeholder="optional" /></Field>
           <label className="check-row"><input type="checkbox" checked={erase} onChange={event => setErase(event.target.checked)} />Erase before write</label>
           <label className="check-row"><input type="checkbox" checked={unlock} onChange={event => setUnlock(event.target.checked)} />Unlock before write</label>

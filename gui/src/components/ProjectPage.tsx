@@ -6,6 +6,7 @@ import type { CcsImportResult, CcsProject } from '../../shared/ccs';
 import type { CcsGenerateRequest, CcsSetupReport } from '../../shared/ccsSetup';
 import type { VscodeGenerateRequest } from '../../shared/vscodeSetup';
 import type { ProjectImportResult, VscodeGeneratePayload, VscodeSetupPayload } from '../../shared/protocol';
+import { PathInput } from './PathInput';
 import { Card, EmptyState, Field, OutputPanel } from './common';
 
 type ImportKind = 'mplabx' | 'ccs';
@@ -214,7 +215,7 @@ export function ProjectPage() {
               </div>
             </Field>
             <Field label="Project folder" hint="Absolute path of the MPLAB X workspace or CCS project/workspace root">
-              <input value={root} onChange={event => setRoot(event.target.value)} placeholder="C:/Users/.../myproject" />
+              <PathInput value={root} onChange={setRoot} mode="dir" placeholder="C:/Users/.../myproject" />
             </Field>
           </div>
           <div className="button-row">

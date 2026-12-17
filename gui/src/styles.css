@@ -467,3 +467,21 @@ tbody tr:hover, tbody tr.selected-row { background: color-mix(in srgb, var(--acc
 .callout { margin: 8px 0 0; padding: 6px 10px; border-left: 3px solid #d9a441; background: rgba(217, 164, 65, .08); }
 .callout.bad { border-left-color: #ff6b81; background: rgba(255, 107, 129, .08); }
 .callout.good { border-left-color: #2fb36c; background: rgba(47, 179, 108, .08); }
+
+/* Path fields: a text box with Browse…, and the folder panel under it (components/PathInput.tsx) */
+.field > .path-input { display: grid; gap: 0.3rem; min-width: 0; color: inherit; font-size: inherit; font-weight: inherit; text-transform: none; letter-spacing: normal; }
+.path-input-row { display: flex; gap: 0.3rem; min-width: 0; }
+.path-input-row input { flex: 1 1 auto; min-width: 0; }
+.path-input-row .path-browse { flex: none; white-space: nowrap; }
+.path-panel { display: grid; gap: 0.3rem; padding: 0.4rem; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--panel-2); }
+.path-panel-bar { display: flex; gap: 0.3rem; align-items: center; min-width: 0; }
+.path-panel-where { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-family: var(--mono); }
+.path-panel-all { display: inline-flex; gap: 0.25rem; align-items: center; color: var(--muted); white-space: nowrap; }
+.path-panel-space { flex: 1; }
+.path-panel-list { display: grid; max-height: 15rem; overflow: auto; border: 1px solid var(--border); background: var(--panel); }
+.path-entry { display: flex; justify-content: space-between; gap: 0.6rem; border: 0; border-radius: 0; background: transparent; color: var(--text); text-align: left; text-transform: none; letter-spacing: normal; font-weight: 400; padding: 0.22rem 0.45rem; }
+.path-entry:hover, .path-entry.selected { background: var(--panel-3); }
+.path-entry.dir { font-weight: 600; }
+.path-entry small { color: var(--muted); font-family: var(--mono); }
+.path-panel-error { color: var(--warn); }
+.path-panel-empty { color: var(--muted); padding: 0.3rem 0.45rem; }

@@ -20,7 +20,8 @@
     "start": "tsx server/index.ts",
     "mplabx": "tsx server/mplabxCli.ts",
     "ccs": "tsx server/ccsCli.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
     "react": "18.3.1",

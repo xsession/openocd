@@ -3,6 +3,7 @@ import { sessionLabel, useOpenOcd } from '../state/OpenOcdContext';
 import type { PageId, SessionConfig } from '../types';
 import { adapterSerial, lastOpenOcdError, launchProblem, withAdapterSerial } from '../utils/session';
 import { buildOpenOcdArgs, quoteCommand } from '../utils/config';
+import { PathInput } from './PathInput';
 import { Card, Field, OutputPanel } from './common';
 
 function ConfigPicker({ id, label, value, items, onChange }: {
@@ -128,10 +129,10 @@ export function SessionSetup({ go }: { go: (page: PageId) => void }) {
       <Card title="Session configuration" subtitle="Create reproducible OpenOCD launch configurations">
         <div className="form-grid">
           <Field label="OpenOCD executable" hint="Use openocd from PATH or an absolute executable path">
-            <input value={session.executable} onChange={event => update('executable', event.target.value)} />
+            <PathInput value={session.executable} onChange={value => update('executable', value)} title="Choose the openocd executable" />
           </Field>
           <Field label="Working directory" hint="Relative to the repository root; '.' is the repository root">
-            <input value={session.cwd} onChange={event => update('cwd', event.target.value)} />
+            <PathInput value={session.cwd} onChange={value => update('cwd', value)} mode="dir" />
           </Field>
         </div>
 

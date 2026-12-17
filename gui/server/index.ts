@@ -5,6 +5,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { listDirectory } from './fileBrowser';
 import type { BridgeStatus, ClientMessage, ConfigCatalog, ConfigItem, ServerMessage } from '../shared/protocol';
 import type { CcsGenerateRequest } from '../shared/ccsSetup';
 import type { VscodeGenerateRequest } from '../shared/vscodeSetup';
@@ -372,6 +373,13 @@ async function handleMessage(ws: WebSocket, raw: string): Promise<void> {
       }
       case 'readFile':
         await handleFileRead(ws, message.id, message.path);
+        break;
+      case 'listDir':
+        try {
+          send(ws, { type: 'listing', id: message.id, listing: listDirectory({ ...message.request, base: path.resolve(repositoryRoot, message.request?.base || '.') }) });
+        } catch (error) {
+          send(ws, { type: 'listing', id: message.id, error: error instanceof Error ? error.message : String(error) });
+        }
         break;
       case 'importProject': {
         try {

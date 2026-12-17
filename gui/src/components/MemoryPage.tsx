@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useOpenOcd } from '../state/OpenOcdContext';
 import { parseMemoryDump } from '../utils/parsing';
 import { tclQuote } from '../utils/tcl';
+import { PathInput } from './PathInput';
 import { Card, Field, OutputPanel } from './common';
 
 export function MemoryPage() {
@@ -80,14 +81,14 @@ export function MemoryPage() {
         </Card>
 
         <Card title="Image load, verify, and dump">
-          <Field label="Image file"><input value={imageFile} onChange={event => setImageFile(event.target.value)} /></Field>
+          <Field label="Image file"><PathInput value={imageFile} onChange={setImageFile} extensions={['.bin', '.hex', '.elf', '.ihex', '.s19', '.srec']} /></Field>
           <Field label="Image address / offset"><input value={imageAddress} onChange={event => setImageAddress(event.target.value)} /></Field>
           <div className="button-grid">
             <button disabled={!status.connected} onClick={() => void run(`load_image ${tclQuote(imageFile)} ${imageAddress}`)}>Load image</button>
             <button disabled={!status.connected} onClick={() => void run(`verify_image ${tclQuote(imageFile)} ${imageAddress}`)}>Verify image</button>
           </div>
           <div className="form-grid">
-            <Field label="Dump file"><input value={dumpFile} onChange={event => setDumpFile(event.target.value)} /></Field>
+            <Field label="Dump file"><PathInput value={dumpFile} onChange={setDumpFile} mode="save" /></Field>
             <Field label="Dump size"><input value={dumpSize} onChange={event => setDumpSize(event.target.value)} /></Field>
           </div>
           <button disabled={!status.connected} onClick={() => void run(`dump_image ${tclQuote(dumpFile)} ${imageAddress} ${dumpSize}`)}>Dump memory to file</button>

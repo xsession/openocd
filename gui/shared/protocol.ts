@@ -56,6 +56,28 @@ export type ProjectImportResult = MplabxImportResult | CcsImportResult;
 export type VscodeGeneratePayload = VscodeGenerateRequest | CcsGenerateRequest;
 export type VscodeSetupPayload = VscodeSetupReport | CcsSetupReport;
 
+/** What a Browse button asks the bridge for: one folder of the machine OpenOCD runs on. */
+export interface DirListingRequest {
+  path?: string;
+  kind?: 'file' | 'dir';
+  extensions?: string[];
+  hidden?: boolean;
+  /** The folder a relative `path` is taken from (OpenOCD's working directory). */
+  base?: string;
+}
+
+export interface DirListing {
+  path: string;
+  parent: string;
+  home: string;
+  sep: string;
+  roots: string[];
+  entries: { name: string; dir: boolean; size: number }[];
+  more: number;
+  selected: string;
+  error: string;
+}
+
 export type ClientMessage =
   | { type: 'connect'; host: string; port: number }
   | { type: 'disconnect' }
@@ -65,6 +87,7 @@ export type ClientMessage =
   | { type: 'scanConfigs'; id: string; root?: string }
   | { type: 'scanAdapters'; id: string }
   | { type: 'readFile'; id: string; path: string }
+  | { type: 'listDir'; id: string; request: DirListingRequest }
   | { type: 'importProject'; id: string; kind: ProjectKind; root: string }
   | { type: 'generateVscode'; id: string; kind: ProjectKind; request: VscodeGeneratePayload };
 
@@ -74,6 +97,7 @@ export type ServerMessage =
   | { type: 'configs'; id: string; catalog?: ConfigCatalog; error?: string }
   | { type: 'adapters'; id: string; adapters?: DetectedAdapter[]; error?: string }
   | { type: 'file'; id: string; path: string; content?: string; error?: string }
+  | { type: 'listing'; id: string; listing?: DirListing; error?: string }
   | { type: 'projectImport'; id: string; kind: ProjectKind; result?: ProjectImportResult; error?: string }
   | { type: 'vscodeSetup'; id: string; report?: VscodeSetupPayload; error?: string }
   | { type: 'processOutput'; stream: 'stdout' | 'stderr'; data: string }
