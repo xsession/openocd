@@ -8438,6 +8438,25 @@ The @var{num} parameter is a value shown by @command{flash banks}, @var{optcr2} 
 @end deffn
 @end deffn
 
+@deffn {Flash Driver} {stm32h5x}
+All members of the STM32H5 microcontroller family from STMicroelectronics (H503, H52x/H53x, H56x/H57x)
+include internal flash in two banks of equal size, with 8 KiB sectors programmed 16 bytes at a time.
+The driver shares its code with @option{stm32h7x}: it identifies the chip from the DBGMCU_IDCODE register,
+reads the flash size, and programs through the non-secure flash registers, so with TrustZone enabled
+only non-secure flash can be written. A second bank may be declared at any address other than
+0x08000000: the probe moves it to the start of the chip's second bank.
+
+@example
+flash bank $_CHIPNAME.flash0 stm32h5x 0x08000000 0 0 0 $_TARGETNAME
+flash bank $_CHIPNAME.flash1 stm32h5x 0x08100000 0 0 0 $_TARGETNAME
+@end example
+
+The @command{stm32h5x} commands are those of @option{stm32h7x}: @command{mass_erase} erases one bank,
+@command{option_read} and @command{option_write} take the same register indexes. @command{lock} and
+@command{unlock} are refused, and so is an option write that would change PRODUCT_STATE: the STM32H5
+has no RDP levels, and moving towards a closed or locked product state can be irreversible.
+@end deffn
+
 @deffn {Flash Driver} {stm32h7x}
 All members of the STM32H7 microcontroller families from STMicroelectronics
 include internal flash and use ARM Cortex-M7 core.

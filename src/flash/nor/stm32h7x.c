@@ -26,6 +26,10 @@ static const uint8_t stm32h7rs_flash_write_code[] = {
 #include "../../../contrib/loaders/flash/stm32/stm32h7rx.inc"
 };
 
+static const uint8_t stm32h5_flash_write_code[] = {
+#include "../../../contrib/loaders/flash/stm32/stm32h5x.inc"
+};
+
 enum stm32h7_flash_reg_index {
 	STM32_FLASH_ACR_INDEX,
 	STM32_FLASH_KEYR_INDEX,
@@ -150,6 +154,54 @@ static const uint32_t stm32h7rs_flash_regs[STM32_FLASH_REG_INDEX_NUM] = {
 #define DEVID_STM32H7A_H7BXX    0x480
 #define DEVID_STM32H72_H73XX    0x483
 #define DEVID_STM32H7R_H7SXX	0x485
+#define DEVID_STM32H56_H57XX	0x484
+#define DEVID_STM32H52_H53XX	0x478
+#define DEVID_STM32H503XX		0x474
+
+/* STM32H5 (RM0481, RM0492) */
+#define STM32H5_DBGMCU_IDCODE	0x44024000
+#define STM32H5_FLASH_REG_BASE	0x40022000
+#define STM32H5_FSIZE			0x08FFF80C	/* total flash in KiB, both banks */
+#define STM32H5_SR_BSY			BIT(0)
+#define STM32H5_SR_WBNE			BIT(1)	/* write buffer not empty */
+#define STM32H5_SR_DBNE			BIT(3)	/* data buffer not empty */
+#define STM32H5_SR_OPTCHANGEERR	BIT(23)
+#define STM32H5_CR_BKSEL		BIT(31)
+/* WRPERR PGSERR STRBERR INCERR OBKERR OBKWERR OPTCHANGEERR */
+#define STM32H5_ERROR			(FLASH_WRPERR | FLASH_PGSERR | FLASH_STRBERR | BIT(20) | BIT(21) | BIT(22) | \
+								 STM32H5_SR_OPTCHANGEERR)
+
+/* RM0481/RM0492 (STM32H5): one register block (non-secure view) for both banks; the bank is chosen by
+ * the address (programming) or FLASH_NSCR.BKSEL (erase). Only the write-protection registers differ. */
+static const uint32_t stm32h5_flash_regs[STM32_FLASH_REG_INDEX_NUM] = {
+	[STM32_FLASH_ACR_INDEX]			= 0x00,
+	[STM32_FLASH_KEYR_INDEX]		= 0x04,	/* NSKEYR */
+	[STM32_FLASH_OPTKEYR_INDEX]		= 0x0C,
+	[STM32_FLASH_SR_INDEX]			= 0x20,	/* NSSR */
+	[STM32_FLASH_CR_INDEX]			= 0x28,	/* NSCR */
+	[STM32_FLASH_ICR_CCR_INDEX]		= 0x30,	/* NSCCR */
+	[STM32_FLASH_OPTCR_INDEX]		= 0x1C,
+	[STM32_FLASH_OPTSR_CUR_INDEX]	= 0x50,
+	[STM32_FLASH_OPTSR_PRG_INDEX]	= 0x54,
+	[STM32_FLASH_OPTCCR_INDEX]		= 0x30,	/* NSCCR.CLR_OPTCHANGEERR */
+	[STM32_FLASH_WPSN_CUR_INDEX]	= 0xE8,	/* WRP1R_CUR */
+	[STM32_FLASH_WPSN_PRG_INDEX]	= 0xEC,	/* WRP1R_PRG */
+};
+
+static const uint32_t stm32h5_bank2_flash_regs[STM32_FLASH_REG_INDEX_NUM] = {
+	[STM32_FLASH_ACR_INDEX]			= 0x00,
+	[STM32_FLASH_KEYR_INDEX]		= 0x04,
+	[STM32_FLASH_OPTKEYR_INDEX]		= 0x0C,
+	[STM32_FLASH_SR_INDEX]			= 0x20,
+	[STM32_FLASH_CR_INDEX]			= 0x28,
+	[STM32_FLASH_ICR_CCR_INDEX]		= 0x30,
+	[STM32_FLASH_OPTCR_INDEX]		= 0x1C,
+	[STM32_FLASH_OPTSR_CUR_INDEX]	= 0x50,
+	[STM32_FLASH_OPTSR_PRG_INDEX]	= 0x54,
+	[STM32_FLASH_OPTCCR_INDEX]		= 0x30,
+	[STM32_FLASH_WPSN_CUR_INDEX]	= 0x1E8,	/* WRP2R_CUR */
+	[STM32_FLASH_WPSN_PRG_INDEX]	= 0x1EC,	/* WRP2R_PRG */
+};
 
 struct stm32h7_rev {
 	uint16_t rev;
@@ -176,6 +228,7 @@ struct stm32h7_part_info {
 	uint32_t (*compute_flash_cr)(uint32_t cmd, int snb);
 	int (*get_flash_error_status)(struct flash_bank *bank, uint32_t *status);
 	uint32_t flash_error;
+	uint32_t busy_mask;         /* status bits that say an operation is still going on */
 	const uint8_t *write_code;
 	size_t write_code_size;
 };
@@ -185,6 +238,8 @@ struct stm32h7_flash_bank {
 	uint32_t idcode;
 	uint32_t user_bank_size;
 	uint32_t flash_regs_base;    /* Address of flash reg controller */
+	bool stm32h5;                /* declared with the stm32h5x driver */
+	uint32_t bank_select;        /* STM32H5: FLASH_NSCR.BKSEL for this bank's erase */
 	const uint32_t *flash_regs;
 	const struct stm32h7_part_info *part_info;
 };
@@ -209,6 +264,11 @@ static const struct stm32h7_rev stm32h72_h73xx_revs[] = {
 
 static const struct stm32h7_rev stm32h7r_h7sxx_revs[] = {
 	{ 0x1000, "A" }, { 0x2000, "B" },
+};
+
+/* revision letters of the H5 lines are not listed: get_info prints the raw REV_ID */
+static const struct stm32h7_rev stm32h5_revs[] = {
+	{ 0x0000, "" },
 };
 
 static uint32_t stm32h74_h75xx_compute_flash_cr(uint32_t cmd, int snb)
@@ -247,6 +307,7 @@ static const struct stm32h7_part_info stm32h7_parts[] = {
 	.compute_flash_cr	    = stm32h74_h75xx_compute_flash_cr,
 	.get_flash_error_status = stm32h7_get_flash_status,
 	.flash_error			= FLASH_ERROR,
+	.busy_mask				= FLASH_QW,
 	.write_code				= stm32h7_flash_write_code,
 	.write_code_size		= sizeof(stm32h7_flash_write_code),
 	},
@@ -266,6 +327,7 @@ static const struct stm32h7_part_info stm32h7_parts[] = {
 	.compute_flash_cr	    = stm32h7a_h7b_h7r_h7sxx_compute_flash_cr,
 	.get_flash_error_status = stm32h7_get_flash_status,
 	.flash_error			= FLASH_ERROR,
+	.busy_mask				= FLASH_QW,
 	.write_code				= stm32h7_flash_write_code,
 	.write_code_size		= sizeof(stm32h7_flash_write_code),
 	},
@@ -285,6 +347,7 @@ static const struct stm32h7_part_info stm32h7_parts[] = {
 	.compute_flash_cr       = stm32h74_h75xx_compute_flash_cr,
 	.get_flash_error_status = stm32h7_get_flash_status,
 	.flash_error			= FLASH_ERROR,
+	.busy_mask				= FLASH_QW,
 	.write_code				= stm32h7_flash_write_code,
 	.write_code_size		= sizeof(stm32h7_flash_write_code),
 	},
@@ -304,8 +367,72 @@ static const struct stm32h7_part_info stm32h7_parts[] = {
 	.compute_flash_cr		= stm32h7a_h7b_h7r_h7sxx_compute_flash_cr,
 	.get_flash_error_status	= stm32h7rs_get_flash_status,
 	.flash_error			= FLASH_ERROR_H7RS,
+	.busy_mask				= FLASH_QW,
 	.write_code				= stm32h7rs_flash_write_code,
 	.write_code_size		= sizeof(stm32h7rs_flash_write_code),
+	},
+	/* STM32H5: 8 KiB sectors, 128-bit flash word, two banks of half the flash each. FLASH_NSCR has the
+	 * LOCK/PG/SER/BER/FW/STRT/SNB layout of the H7A/B, hence the same compute_flash_cr. WRPnR: one bit per
+	 * group of 4 sectors on the H56x/H57x (128 sectors per bank), one per sector on the smaller lines. */
+	{
+	.id						= DEVID_STM32H56_H57XX,
+	.revs					= stm32h5_revs,
+	.num_revs				= 0,
+	.device_str				= "STM32H56x/H57x",
+	.page_size_kb			= 8,
+	.block_size				= 16,
+	.max_flash_size_kb		= 2048,
+	.max_bank_size_kb		= 1024,
+	.has_dual_bank			= true,
+	.fsize_addr				= STM32H5_FSIZE,
+	.wps_group_size			= 4,
+	.wps_mask				= 0xFFFFFFFF,
+	.compute_flash_cr		= stm32h7a_h7b_h7r_h7sxx_compute_flash_cr,
+	.get_flash_error_status	= stm32h7_get_flash_status,
+	.flash_error			= STM32H5_ERROR,
+	.busy_mask				= STM32H5_SR_BSY | STM32H5_SR_WBNE | STM32H5_SR_DBNE,
+	.write_code				= stm32h5_flash_write_code,
+	.write_code_size		= sizeof(stm32h5_flash_write_code),
+	},
+	{
+	.id						= DEVID_STM32H52_H53XX,
+	.revs					= stm32h5_revs,
+	.num_revs				= 0,
+	.device_str				= "STM32H52x/H53x",
+	.page_size_kb			= 8,
+	.block_size				= 16,
+	.max_flash_size_kb		= 512,
+	.max_bank_size_kb		= 256,
+	.has_dual_bank			= true,
+	.fsize_addr				= STM32H5_FSIZE,
+	.wps_group_size			= 1,
+	.wps_mask				= 0xFFFFFFFF,
+	.compute_flash_cr		= stm32h7a_h7b_h7r_h7sxx_compute_flash_cr,
+	.get_flash_error_status	= stm32h7_get_flash_status,
+	.flash_error			= STM32H5_ERROR,
+	.busy_mask				= STM32H5_SR_BSY | STM32H5_SR_WBNE | STM32H5_SR_DBNE,
+	.write_code				= stm32h5_flash_write_code,
+	.write_code_size		= sizeof(stm32h5_flash_write_code),
+	},
+	{
+	.id						= DEVID_STM32H503XX,
+	.revs					= stm32h5_revs,
+	.num_revs				= 0,
+	.device_str				= "STM32H503",
+	.page_size_kb			= 8,
+	.block_size				= 16,
+	.max_flash_size_kb		= 128,
+	.max_bank_size_kb		= 64,
+	.has_dual_bank			= true,
+	.fsize_addr				= STM32H5_FSIZE,
+	.wps_group_size			= 1,
+	.wps_mask				= 0xFF,
+	.compute_flash_cr		= stm32h7a_h7b_h7r_h7sxx_compute_flash_cr,
+	.get_flash_error_status	= stm32h7_get_flash_status,
+	.flash_error			= STM32H5_ERROR,
+	.busy_mask				= STM32H5_SR_BSY | STM32H5_SR_WBNE | STM32H5_SR_DBNE,
+	.write_code				= stm32h5_flash_write_code,
+	.write_code_size		= sizeof(stm32h5_flash_write_code),
 	},
 };
 
@@ -323,7 +450,22 @@ FLASH_BANK_COMMAND_HANDLER(stm32h7_flash_bank_command)
 
 	stm32h7_info->probed = false;
 	stm32h7_info->user_bank_size = bank->size;
+	stm32h7_info->stm32h5 = false;
+	stm32h7_info->bank_select = 0;
 
+	return ERROR_OK;
+}
+
+/* flash bank stm32h5x <base> <size> 0 0 <target#>: a second bank may be declared at any address other than
+ * 0x08000000; the probe moves it to where it starts on the chip (0x08000000 + half the flash). */
+FLASH_BANK_COMMAND_HANDLER(stm32h5_flash_bank_command)
+{
+	int retval = CALL_COMMAND_HANDLER(stm32h7_flash_bank_command, bank);
+	if (retval != ERROR_OK)
+		return retval;
+
+	struct stm32h7_flash_bank *stm32h7_info = bank->driver_priv;
+	stm32h7_info->stm32h5 = true;
 	return ERROR_OK;
 }
 
@@ -391,7 +533,7 @@ static int stm32h7_wait_flash_op_queue(struct flash_bank *bank, int timeout)
 		if (retval != ERROR_OK)
 			return retval;
 
-		if ((status & FLASH_QW) == 0)
+		if ((status & stm32h7_info->part_info->busy_mask) == 0)
 			break;
 
 		if (timeout-- <= 0) {
@@ -506,8 +648,12 @@ static int stm32h7_write_option(struct flash_bank *bank, uint32_t reg_offset, ui
 	if (retval != ERROR_OK)
 		goto flash_options_lock;
 
+	struct stm32h7_flash_bank *stm32h7_info = bank->driver_priv;
+	const bool h5 = stm32h7_info->stm32h5;
+
 	/* Remove OPT error flag before programming */
-	retval = stm32h7_write_flash_reg_by_index(bank, STM32_FLASH_OPTCCR_INDEX, OPT_CLR_OPTCHANGEERR);
+	retval = stm32h7_write_flash_reg_by_index(bank, STM32_FLASH_OPTCCR_INDEX,
+			h5 ? STM32H5_SR_OPTCHANGEERR : OPT_CLR_OPTCHANGEERR);
 	if (retval != ERROR_OK)
 		goto flash_options_lock;
 
@@ -520,12 +666,14 @@ static int stm32h7_write_option(struct flash_bank *bank, uint32_t reg_offset, ui
 	int timeout = FLASH_ERASE_TIMEOUT;
 	uint32_t status;
 	for (;;) {
-		retval = stm32h7_read_flash_reg_by_index(bank, STM32_FLASH_OPTSR_CUR_INDEX, &status);
+		/* the H5 reports option programming in FLASH_NSSR (BSY), the H7 in FLASH_OPTSR_CUR */
+		retval = stm32h7_read_flash_reg_by_index(bank, h5 ? STM32_FLASH_SR_INDEX : STM32_FLASH_OPTSR_CUR_INDEX,
+				&status);
 		if (retval != ERROR_OK) {
-			LOG_ERROR("stm32h7_options_program: failed to read FLASH_OPTSR_CUR");
+			LOG_ERROR("stm32h7_options_program: failed to read the option status");
 			goto flash_options_lock;
 		}
-		if ((status & OPT_BSY) == 0)
+		if ((status & (h5 ? STM32H5_SR_BSY : OPT_BSY)) == 0)
 			break;
 
 		if (timeout-- <= 0) {
@@ -537,7 +685,7 @@ static int stm32h7_write_option(struct flash_bank *bank, uint32_t reg_offset, ui
 	}
 
 	/* check for failure */
-	if (status & OPT_OPTCHANGEERR) {
+	if (status & (h5 ? STM32H5_SR_OPTCHANGEERR : OPT_OPTCHANGEERR)) {
 		LOG_ERROR("error changing option bytes (OPTCHANGEERR=1)");
 		retval = ERROR_FLASH_OPERATION_FAILED;
 	}
@@ -557,6 +705,14 @@ static int stm32h7_modify_option(struct flash_bank *bank, uint32_t reg_offset, u
 	int retval = stm32h7_read_flash_reg_by_index(bank, reg_offset, &data);
 	if (retval != ERROR_OK)
 		return retval;
+
+	struct stm32h7_flash_bank *stm32h7_info = bank->driver_priv;
+	if (stm32h7_info->stm32h5 && reg_offset == STM32_FLASH_OPTSR_PRG_INDEX
+			&& ((data ^ value) & mask & OPT_RDP_MASK)) {
+		/* PRODUCT_STATE: a step towards "closed" or "locked" can be irreversible */
+		LOG_ERROR("stm32h5x: changing PRODUCT_STATE is refused (use ST's tools and debug authentication)");
+		return ERROR_FAIL;
+	}
 
 	data = (data & ~mask) | (value & mask);
 
@@ -609,13 +765,15 @@ static int stm32h7_erase(struct flash_bank *bank, unsigned int first,
 	for (unsigned int i = first; i <= last; i++) {
 		LOG_DEBUG("erase sector %u", i);
 		retval = stm32h7_write_flash_reg_by_index(bank, STM32_FLASH_CR_INDEX,
-				stm32h7_info->part_info->compute_flash_cr(FLASH_SER | FLASH_PSIZE_64, i));
+				stm32h7_info->part_info->compute_flash_cr(FLASH_SER | FLASH_PSIZE_64, i)
+				| stm32h7_info->bank_select);
 		if (retval != ERROR_OK) {
 			LOG_ERROR("Error erase sector %u", i);
 			goto flash_lock;
 		}
 		retval = stm32h7_write_flash_reg_by_index(bank, STM32_FLASH_CR_INDEX,
-				stm32h7_info->part_info->compute_flash_cr(FLASH_SER | FLASH_PSIZE_64 | FLASH_START, i));
+				stm32h7_info->part_info->compute_flash_cr(FLASH_SER | FLASH_PSIZE_64 | FLASH_START, i)
+				| stm32h7_info->bank_select);
 		if (retval != ERROR_OK) {
 			LOG_ERROR("Error erase sector %u", i);
 			goto flash_lock;
@@ -857,7 +1015,9 @@ flash_lock:
 static int stm32h7_read_id_code(struct flash_bank *bank, uint32_t *id)
 {
 	/* read stm32 device id register */
-	int retval = target_read_u32(bank->target, DBGMCU_IDCODE_REGISTER, id);
+	struct stm32h7_flash_bank *stm32h7_info = bank->driver_priv;
+	int retval = target_read_u32(bank->target,
+			stm32h7_info->stm32h5 ? STM32H5_DBGMCU_IDCODE : DBGMCU_IDCODE_REGISTER, id);
 	if (retval != ERROR_OK)
 		return retval;
 	return ERROR_OK;
@@ -885,7 +1045,10 @@ static int stm32h7_probe(struct flash_bank *bank)
 	LOG_DEBUG("device id = 0x%08" PRIx32, stm32h7_info->idcode);
 
 	device_id = stm32h7_info->idcode & 0xfff;
-	if (device_id == DEVID_STM32H7R_H7SXX) {
+	stm32h7_info->bank_select = 0;
+	if (stm32h7_info->stm32h5) {
+		stm32h7_info->flash_regs = stm32h5_flash_regs;
+	} else if (device_id == DEVID_STM32H7R_H7SXX) {
 		stm32h7_info->flash_regs = stm32h7rs_flash_regs;
 	} else {
 		stm32h7_info->flash_regs = stm32h7_flash_regs;
@@ -895,15 +1058,24 @@ static int stm32h7_probe(struct flash_bank *bank)
 		if (device_id == stm32h7_parts[n].id)
 			stm32h7_info->part_info = &stm32h7_parts[n];
 	}
+	const bool h5_part = stm32h7_info->part_info && stm32h7_info->part_info->write_code == stm32h5_flash_write_code;
+	if (stm32h7_info->part_info && stm32h7_info->stm32h5 != h5_part) {
+		LOG_WARNING("%s: declare this flash bank with the %s driver", stm32h7_info->part_info->device_str,
+				stm32h7_info->stm32h5 ? "stm32h7x" : "stm32h5x");
+		stm32h7_info->part_info = NULL;
+		return ERROR_FAIL;
+	}
 	if (!stm32h7_info->part_info) {
-		LOG_WARNING("Cannot identify target as a STM32H7xx family.");
+		LOG_WARNING("Cannot identify target as a STM32%s family.", stm32h7_info->stm32h5 ? "H5" : "H7xx");
 		return ERROR_FAIL;
 	} else {
 		LOG_INFO("Device: %s", stm32h7_info->part_info->device_str);
 	}
 
 	/* update the address of controller */
-	if (bank->base == FLASH_BANK0_ADDRESS)
+	if (stm32h7_info->stm32h5)
+		stm32h7_info->flash_regs_base = STM32H5_FLASH_REG_BASE;
+	else if (bank->base == FLASH_BANK0_ADDRESS)
 		stm32h7_info->flash_regs_base = FLASH_REG_BASE_B0;
 	else if (bank->base == FLASH_BANK1_ADDRESS)
 		stm32h7_info->flash_regs_base = FLASH_REG_BASE_B1;
@@ -931,7 +1103,7 @@ static int stm32h7_probe(struct flash_bank *bank)
 
 	/* setup bank size */
 	const uint32_t bank1_base = FLASH_BANK0_ADDRESS;
-	const uint32_t bank2_base = bank1_base + stm32h7_info->part_info->max_bank_size_kb * 1024;
+	uint32_t bank2_base = bank1_base + stm32h7_info->part_info->max_bank_size_kb * 1024;
 	bool has_dual_bank = stm32h7_info->part_info->has_dual_bank;
 
 	switch (device_id) {
@@ -951,6 +1123,22 @@ static int stm32h7_probe(struct flash_bank *bank)
 		break;
 	case DEVID_STM32H72_H73XX:
 	case DEVID_STM32H7R_H7SXX:
+		break;
+	case DEVID_STM32H56_H57XX:
+	case DEVID_STM32H52_H53XX:
+	case DEVID_STM32H503XX:
+		/* two banks of the same size, the second right after the first */
+		if (flash_size_in_kb == 0xffff || flash_size_in_kb == 0)
+			flash_size_in_kb = stm32h7_info->part_info->max_flash_size_kb;
+		flash_size_in_kb /= 2;
+		bank2_base = bank1_base + flash_size_in_kb * 1024;
+		if (bank->base != bank1_base) {
+			if (bank->base != bank2_base)
+				LOG_INFO("STM32H5 second bank moved to 0x%" PRIx32, bank2_base);
+			bank->base = bank2_base;
+			stm32h7_info->bank_select = STM32H5_CR_BKSEL;
+			stm32h7_info->flash_regs = stm32h5_bank2_flash_regs;
+		}
 		break;
 	default:
 		LOG_ERROR("unsupported device");
@@ -1090,6 +1278,12 @@ static int stm32h7_set_rdp(struct flash_bank *bank, enum stm32h7_opt_rdp new_rdp
 		return ERROR_TARGET_NOT_HALTED;
 	}
 
+	struct stm32h7_flash_bank *stm32h7_info = bank->driver_priv;
+	if (stm32h7_info->stm32h5) {
+		LOG_ERROR("stm32h5x: no RDP levels on the STM32H5 (PRODUCT_STATE): use ST's tools and debug authentication");
+		return ERROR_FAIL;
+	}
+
 	retval = stm32h7_read_flash_reg_by_index(bank, STM32_FLASH_OPTSR_PRG_INDEX, &optsr);
 
 	if (retval != ERROR_OK) {
@@ -1180,12 +1374,13 @@ static int stm32h7_mass_erase(struct flash_bank *bank)
 
 	/* mass erase flash memory bank */
 	retval = stm32h7_write_flash_reg_by_index(bank, STM32_FLASH_CR_INDEX,
-			stm32h7_info->part_info->compute_flash_cr(FLASH_BER | FLASH_PSIZE_64, 0));
+			stm32h7_info->part_info->compute_flash_cr(FLASH_BER | FLASH_PSIZE_64, 0) | stm32h7_info->bank_select);
 	if (retval != ERROR_OK)
 		goto flash_lock;
 
 	retval = stm32h7_write_flash_reg_by_index(bank, STM32_FLASH_CR_INDEX,
-			stm32h7_info->part_info->compute_flash_cr(FLASH_BER | FLASH_PSIZE_64 | FLASH_START, 0));
+			stm32h7_info->part_info->compute_flash_cr(FLASH_BER | FLASH_PSIZE_64 | FLASH_START, 0)
+			| stm32h7_info->bank_select);
 	if (retval != ERROR_OK)
 		goto flash_lock;
 
@@ -1310,6 +1505,33 @@ static const struct command_registration stm32h7_command_handlers[] = {
 		.chain = stm32h7_exec_command_handlers,
 	},
 	COMMAND_REGISTRATION_DONE
+};
+
+static const struct command_registration stm32h5_command_handlers[] = {
+	{
+		.name = "stm32h5x",
+		.mode = COMMAND_ANY,
+		.help = "stm32h5x flash command group (mass_erase erases one bank; lock/unlock are refused)",
+		.usage = "",
+		.chain = stm32h7_exec_command_handlers,
+	},
+	COMMAND_REGISTRATION_DONE
+};
+
+const struct flash_driver stm32h5x_flash = {
+	.name = "stm32h5x",
+	.commands = stm32h5_command_handlers,
+	.flash_bank_command = stm32h5_flash_bank_command,
+	.erase = stm32h7_erase,
+	.protect = stm32h7_protect,
+	.write = stm32h7_write,
+	.read = default_flash_read,
+	.probe = stm32h7_probe,
+	.auto_probe = stm32h7_auto_probe,
+	.erase_check = default_flash_blank_check,
+	.protect_check = stm32h7_protect_check,
+	.info = stm32h7_get_info,
+	.free_driver_priv = default_flash_free_driver_priv,
 };
 
 const struct flash_driver stm32h7x_flash = {
