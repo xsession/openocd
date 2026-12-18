@@ -34,7 +34,8 @@ on the Overview, and the run-control buttons are off.
 - Persistent user settings
 - MPLAB X, Code Composer Studio and STM32CubeMX/CubeIDE project importers that generate a ready-to-use VS Code cortex-debug setup (`.vscode/launch.json`, `tasks.json`, per-project OpenOCD configs)
 - “Make pin configurator project”: the pin setup of an imported project (`.ioc`, MCC/init code, SysConfig, C2000 GPIO code) written as a pin_configurator project
-- “Open in VS Code” with a readiness check of the cortex-debug fork and its four extensions, offline build + install of the local `.vsix` files, then `code <folder>`
+- “Open in VS Code” with a readiness check of the cortex-debug fork and its four extensions, build + install of the local `.vsix` files (downloading their build dependencies when missing), then `code <folder>`
+- “Scan and identify chips” (Session Setup): which chip is connected to each probe, read-only (no halt, no reset), and the interface + target filled in
 
 ## Architecture
 
@@ -243,14 +244,32 @@ Upstream `marus25.*` / `mcu-debug.*` builds are only listed: they never count
 as installed, and the fork is installed next to them.
 
 When one of the five is missing or older than the local build, **Open in VS
-Code** builds (offline: `vsce package` with the extension's existing
-`node_modules`) and installs all five in dependency order, cortex-debug last
+Code** builds and installs all five in dependency order, cortex-debug last
 (`code --install-extension <vsix> --force`), logs every change as
 `old -> new (commit)`, checks again and then opens VS Code. The checkbox turns
-the automatic install off (also `OPENOCD_STUDIO_VSCODE_AUTO_INSTALL=0`). Nothing
-is downloaded: when an extension's `node_modules` or `@vscode/vsce` is missing,
-the panel names what is missing and the command that would build it (for
-example `npm ci && npx @vscode/vsce package --out …`), and VS Code still opens.
+the automatic install off (also `OPENOCD_STUDIO_VSCODE_AUTO_INSTALL=0`).
+A build first builds the shared `debug-tracker-vscode/lib`, downloads the
+fork's build dependencies when its `node_modules` is missing (`npm ci`, or
+yarn 1 for peripheral-viewer, through `npx yarn@1` when yarn is not
+installed), runs its `vscode:prepublish` and packages it with `vsce`
+(`npx @vscode/vsce` when vsce is not installed). Only Node.js (npm) has to be
+there; when it is not, the panel says so and VS Code still opens.
+
+## Which chip is on the probe
+
+**Scan and identify chips** (Session Setup, *Detected programming interfaces*)
+lists the USB probes and then asks each one which chip is connected, with one
+short OpenOCD run per probe (`adapter serial` picks it). The run is read-only:
+a `mem_ap` target (no core control), `reset_config none`, and only ID
+registers are read: the SWD DPIDR, the CPUID, the ROM table's designer and
+part, and then the device-ID register of that designer only (STM32
+DBGMCU_IDCODE, Nordic FICR, TI MSPM0 DEVICEID, TI TM4C DID). JTAG-only probes
+report the IDCODEs of the chain. When exactly one chip names one target
+configuration, the interface, the target and (for probes sharing a USB ID) the
+serial are filled in; otherwise every probe gets **Use <interface> + <target>**
+buttons. PIC/dsPIC probes are not asked: reading their device ID needs ICSP
+programming mode, which resets the chip. A probe held by a running OpenOCD
+cannot be asked until that one is stopped.
 
 | Variable | Meaning |
 |---|---|

@@ -266,11 +266,18 @@ async function writeRecord(extDir: string, id: string, record: InstallRecord): P
   await fs.writeFile(recordsFile(), `${JSON.stringify(all, null, 2)}\n`, 'utf8');
 }
 
+/** npm's cache folder (npx keeps its downloads under _npx there): ~/.npm, %LocalAppData%\npm-cache on Windows. */
+function npmCacheDir(): string {
+  if (process.env.npm_config_cache) return process.env.npm_config_cache;
+  if (process.platform === 'win32') return path.join(process.env.LOCALAPPDATA ?? path.join(os.homedir(), 'AppData', 'Local'), 'npm-cache');
+  return path.join(os.homedir(), '.npm');
+}
+
 /** yarn 1 for the yarn-built fork (peripheral-viewer): PATH first, then a copy npx already fetched. */
 export function findYarn(): string | undefined {
   const pathHit = onPath(process.platform === 'win32' ? ['yarn.cmd'] : ['yarn']);
   if (pathHit) return pathHit;
-  const npxCache = path.join(process.env.npm_config_cache ?? path.join(os.homedir(), '.npm'), '_npx');
+  const npxCache = path.join(npmCacheDir(), '_npx');
   try {
     for (const entry of readdirSync(npxCache)) {
       const candidate = path.join(npxCache, entry, 'node_modules', '.bin', process.platform === 'win32' ? 'yarn.cmd' : 'yarn');
@@ -291,7 +298,7 @@ export function findVsce(sourceDir?: string): string | undefined {
   if (hit) return hit;
   const pathHit = onPath(process.platform === 'win32' ? ['vsce.cmd'] : ['vsce']);
   if (pathHit) return pathHit;
-  const npxCache = path.join(process.env.npm_config_cache ?? path.join(os.homedir(), '.npm'), '_npx');
+  const npxCache = path.join(npmCacheDir(), '_npx');
   try {
     for (const entry of readdirSync(npxCache)) {
       const candidate = script(path.join(npxCache, entry));
@@ -309,10 +316,8 @@ function buildPlan(source: SourceInfo, ext: ForkExtension): { missing: string[];
     return { missing, command: '', out };
   }
   const vsce = findVsce(source.dir);
-  if (!existsSync(path.join(source.dir, 'node_modules'))) {
-    missing.push(`${ext.folder}/node_modules (${source.usesYarn ? 'yarn install --frozen-lockfile' : 'npm ci'}: downloads its build dependencies)`);
-  }
-  if (!vsce) missing.push('@vscode/vsce (npm install -g @vscode/vsce, or set OPENOCD_STUDIO_VSCE)');
+  // Missing build dependencies and vsce are fetched by the build itself (npm ci / yarn, npx @vscode/vsce).
+  if (!onPath(process.platform === 'win32' ? ['npm.cmd'] : ['npm'])) missing.push('npm (install Node.js)');
   const install = source.usesYarn ? 'yarn install --frozen-lockfile' : 'npm ci';
   const command = `cd "${source.dir}" && ${install} && npx @vscode/vsce package${source.usesYarn ? ' --yarn' : ''} --out "${out}"`;
   return { missing, command, vsce, out };
@@ -387,18 +392,16 @@ export async function vscodeStatus(): Promise<VscodeStatus> {
  * file is missing, taken out of package.json and its node_modules entry set aside. The returned function puts both
  * back; the .vsix content is the same as without the dependency entry.
  */
-async function setLocalDependenciesAside(source: SourceInfo, extId: string, log: Log): Promise<(() => Promise<void>) | undefined> {
-  const pkgPath = path.join(source.dir, 'package.json');
-  const pkgText = await fs.readFile(pkgPath, 'utf8');
-  const pkg = JSON.parse(pkgText) as { dependencies?: Record<string, string> };
-  const local = Object.entries(pkg.dependencies ?? {}).filter(([, spec]) => spec.startsWith('file:'));
-  if (!local.length) return async () => {};
+/** Build each `file:` dependency whose main file is missing (debug-tracker-vscode/lib), before anything needs it. */
+async function ensureLocalDependenciesBuilt(source: SourceInfo, extId: string, log: Log): Promise<boolean> {
+  const pkg = readJson<{ dependencies?: Record<string, string> }>(path.join(source.dir, 'package.json'));
+  const local = Object.entries(pkg?.dependencies ?? {}).filter(([, spec]) => spec.startsWith('file:'));
   for (const [name, spec] of local) {
     const target = path.resolve(source.dir, spec.slice('file:'.length));
     const targetPkg = readJson<{ main?: string }>(path.join(target, 'package.json'));
     if (!targetPkg) {
       log(`${extId}: local dependency ${name} (${spec}) not found`);
-      return undefined;
+      return false;
     }
     if (targetPkg.main && !existsSync(path.join(target, targetPkg.main))) {
       log(`${extId}: building the local dependency ${name} in ${target}`);
@@ -412,11 +415,21 @@ async function setLocalDependenciesAside(source: SourceInfo, extId: string, log:
         const result = await run(npm, step, { cwd: target, timeoutMs: 15 * 60000, log: line => log(`  ${line}`) });
         if (result.code !== 0) {
           log(`${extId}: npm ${step.join(' ')} in ${target} failed (exit ${result.code})`);
-          return undefined;
+          return false;
         }
       }
     }
   }
+  return true;
+}
+
+async function setLocalDependenciesAside(source: SourceInfo, extId: string, log: Log): Promise<(() => Promise<void>) | undefined> {
+  const pkgPath = path.join(source.dir, 'package.json');
+  const pkgText = await fs.readFile(pkgPath, 'utf8');
+  const pkg = JSON.parse(pkgText) as { dependencies?: Record<string, string> };
+  const local = Object.entries(pkg.dependencies ?? {}).filter(([, spec]) => spec.startsWith('file:'));
+  if (!local.length) return async () => {};
+  if (!(await ensureLocalDependenciesBuilt(source, extId, log))) return undefined;
   const aside: Array<[string, string]> = [];
   for (const [name] of local) {
     const entry = path.join(source.dir, 'node_modules', ...name.split('/'));
@@ -440,13 +453,13 @@ async function buildOne(ext: ExtensionStatus, log: Log): Promise<string | undefi
   const forkExt = FORK_EXTENSIONS.find(f => f.folder === ext.folder)!;
   const source = sourceInfo(forkExt);
   const plan = buildPlan(source, forkExt);
-  if (plan.missing.length || !plan.vsce) {
-    log(`${ext.id}: cannot build offline, missing ${plan.missing.join('; ')}`);
+  if (plan.missing.length) {
+    log(`${ext.id}: cannot build, missing ${plan.missing.join('; ')}`);
     log(`${ext.id}: to build: ${plan.command}`);
     return undefined;
   }
   await fs.mkdir(path.dirname(plan.out), { recursive: true });
-  const offlineEnv: NodeJS.ProcessEnv = { ...process.env, npm_config_offline: 'true', YARN_ENABLE_NETWORK: '0', npm_config_audit: 'false', npm_config_fund: 'false' };
+  const offlineEnv: NodeJS.ProcessEnv = { ...process.env, npm_config_audit: 'false', npm_config_fund: 'false' };
   const yarnBin = findYarn();
   if (yarnBin) offlineEnv.PATH = `${path.dirname(yarnBin)}${path.delimiter}${offlineEnv.PATH ?? ''}`;
   // cortex-debug's webpack.config.js runs `git status`; on a drive owned by another user (NTFS, a mount) git
@@ -455,10 +468,28 @@ async function buildOne(ext: ExtensionStatus, log: Log): Promise<string | undefi
   offlineEnv.GIT_CONFIG_COUNT = String(gitConfigCount + 1);
   offlineEnv[`GIT_CONFIG_KEY_${gitConfigCount}`] = 'safe.directory';
   offlineEnv[`GIT_CONFIG_VALUE_${gitConfigCount}`] = source.dir;
+  const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+  const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+  // The shared debug-tracker library first: the forks' installs (yarn's prepare builds) need it built.
+  if (!(await ensureLocalDependenciesBuilt(source, ext.id, log))) {
+    log(`${ext.id}: build failed (local dependency)`);
+    return undefined;
+  }
+  if (!existsSync(path.join(source.dir, 'node_modules'))) {
+    const [command, args] = !source.usesYarn
+      ? [npm, ['ci', '--no-audit', '--no-fund']]
+      : yarnBin ? [yarnBin, ['install', '--frozen-lockfile', '--non-interactive']]
+        : [npx, ['--yes', 'yarn@1.22.22', 'install', '--frozen-lockfile', '--non-interactive']];
+    log(`${ext.id}: downloading its build dependencies (${path.basename(command)} ${args.join(' ')})`);
+    const installed = await run(command, args, { cwd: source.dir, env: offlineEnv, timeoutMs: 30 * 60000, log: line => log(`  ${line}`) });
+    if (installed.code !== 0) {
+      log(`${ext.id}: installing the build dependencies failed (exit ${installed.code})`);
+      return undefined;
+    }
+  }
   const prepublish = readJson<{ scripts?: Record<string, string> }>(path.join(source.dir, 'package.json'))?.scripts?.['vscode:prepublish'];
   if (prepublish) {
     log(`${ext.id}: running its vscode:prepublish (${prepublish})`);
-    const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
     const pre = await run(npm, ['run', 'vscode:prepublish'], { cwd: source.dir, env: offlineEnv, timeoutMs: 20 * 60000, log: line => log(`  ${line}`) });
     if (pre.code !== 0) {
       log(`${ext.id}: vscode:prepublish failed (exit ${pre.code})`);
@@ -470,17 +501,18 @@ async function buildOne(ext: ExtensionStatus, log: Log): Promise<string | undefi
     log(`${ext.id}: build failed (local dependency)`);
     return undefined;
   }
-  log(`${ext.id}: building ${source.version} (${source.commit?.slice(0, 7) ?? 'no commit'}) with ${plan.vsce}`);
+  const vsce = findVsce(source.dir) ?? plan.vsce;
+  log(`${ext.id}: building ${source.version} (${source.commit?.slice(0, 7) ?? 'no commit'}) with ${vsce ?? 'npx @vscode/vsce'}`);
   // vsce --yarn lists dependencies with `yarn list`; without yarn on PATH, npm reads yarn's node_modules as well.
   const useYarn = source.usesYarn && Boolean(yarnBin);
   const vsceArgs = ['package', '--out', plan.out, ...(useYarn ? ['--yarn'] : [])];
   // The vsce bin is a Node script (also when reached through a PATH symlink); .cmd/.exe wrappers run as they are.
-  const isScript = !/\.(cmd|exe)$/i.test(plan.vsce);
+  const isScript = Boolean(vsce) && !/\.(cmd|exe)$/i.test(vsce!);
   let result: { code: number | null; output: string };
   try {
-    result = await run(isScript ? process.execPath : plan.vsce, isScript ? [plan.vsce, ...vsceArgs] : vsceArgs, {
+    const [command, args] = !vsce ? [npx, ['--yes', '@vscode/vsce', ...vsceArgs]] : isScript ? [process.execPath, [vsce, ...vsceArgs]] : [vsce, vsceArgs];
+    result = await run(command, args, {
       cwd: source.dir,
-      // No downloads: npm/yarn steps run by vsce (vscode:prepublish, dependency listing) stay offline.
       env: offlineEnv,
       timeoutMs: 15 * 60000,
       log: line => log(`  ${line}`)

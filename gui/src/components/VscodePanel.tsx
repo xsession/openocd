@@ -125,7 +125,7 @@ export function VscodePanel({ root }: { root: string }) {
               : status.needsInstall
                 ? (status.canInstall
                   ? `Some extensions are missing or older. ${auto ? '"Open in VS Code" builds and installs all five first.' : 'Automatic install is off.'}`
-                  : 'Some extensions are missing or older, and not every one can be built here offline (see below). VS Code still opens.')
+                  : 'Some extensions are missing or older, and not every one can be built here (see below). VS Code still opens.')
                 : 'No install needed.'}
             {missingBuild.length > 0 && (
               <ul style={{ margin: '0.3rem 0 0', paddingLeft: '1.1rem' }}>
@@ -142,7 +142,7 @@ export function VscodePanel({ root }: { root: string }) {
           Build and install missing or older extensions automatically before opening
         </label>
         <div className="button-row">
-          <button disabled={Boolean(busy) || !status?.code} onClick={() => void install()} title="Build (offline, when possible) and install all five in dependency order">
+          <button disabled={Boolean(busy) || !status?.code} onClick={() => void install()} title="Build (downloading build dependencies when missing) and install all five in dependency order">
             {busy === 'install' ? 'Installing…' : 'Build & install extensions'}
           </button>
           <button className="primary" disabled={Boolean(busy) || !root.trim() || !status?.code} onClick={() => void open()} title={`code ${root}`}>

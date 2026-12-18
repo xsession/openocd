@@ -1,3 +1,4 @@
+import type { ChipIdentity } from './identify';
 import type { MplabxImportResult } from './mplabx';
 import type { CcsImportResult } from './ccs';
 import type { CcsGenerateRequest, CcsSetupReport } from './ccsSetup';
@@ -90,6 +91,8 @@ export type ClientMessage =
   | { type: 'stopProcess' }
   | { type: 'scanConfigs'; id: string; root?: string }
   | { type: 'scanAdapters'; id: string }
+  /** Read which chip is behind each adapter (read-only: no halt, no reset). */
+  | { type: 'identifyTargets'; id: string; adapters: DetectedAdapter[]; executable?: string }
   | { type: 'readFile'; id: string; path: string }
   | { type: 'listDir'; id: string; request: DirListingRequest }
   | { type: 'importProject'; id: string; kind: ProjectKind; root: string }
@@ -107,6 +110,7 @@ export type ServerMessage =
   | { type: 'response'; id: string; command: string; output: string; ok: boolean }
   | { type: 'configs'; id: string; catalog?: ConfigCatalog; error?: string }
   | { type: 'adapters'; id: string; adapters?: DetectedAdapter[]; error?: string }
+  | { type: 'targetsIdentified'; id: string; results?: ChipIdentity[]; error?: string }
   | { type: 'file'; id: string; path: string; content?: string; error?: string }
   | { type: 'listing'; id: string; listing?: DirListing; error?: string }
   | { type: 'projectImport'; id: string; kind: ProjectKind; result?: ProjectImportResult; error?: string }

@@ -1,3 +1,4 @@
+import type { ChipIdentity } from '../../shared/identify';
 import type { PinConfigReport, PinConfigRequest } from '../../shared/pinconfig';
 import type { VscodeOpenResult, VscodeStatus } from '../../shared/vscodeExtensions';
 import type { BridgeStatus, ClientMessage, ConfigCatalog, DetectedAdapter, DirListing, DirListingRequest, ProjectImportResult, ProjectKind, ServerMessage, VscodeGeneratePayload, VscodeSetupPayload } from '../../shared/protocol';
@@ -192,6 +193,16 @@ export class OpenOcdBridge {
     );
     if (!response.adapters) throw new Error(response.error ?? 'Adapter scan failed');
     return response.adapters;
+  }
+
+  /** Which chip is behind each probe; about 2-20 s per probe. */
+  async identifyTargets(adapters: DetectedAdapter[], executable?: string): Promise<ChipIdentity[]> {
+    const response = await this.request<Extract<ServerMessage, { type: 'targetsIdentified' }>>(
+      { type: 'identifyTargets', id: this.id(), adapters, executable },
+      15000 + adapters.length * 45000
+    );
+    if (!response.results) throw new Error(response.error ?? 'Chip identification failed');
+    return response.results;
   }
 
   async readFile(path: string, timeoutMs = 10000): Promise<string> {

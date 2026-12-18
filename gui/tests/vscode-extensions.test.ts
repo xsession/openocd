@@ -213,16 +213,21 @@ test('with the automatic install off, or nothing to install from, VS Code still 
 
   const missing = sandbox(['debug-tracker-vscode', 'memview', 'rtos-views', 'peripheral-viewer']);
   try {
+    // A source without node_modules is buildable: the build downloads its dependencies (not run here: no network).
+    const before = await vscodeStatus();
+    assert.deepEqual(before.extensions.find(e => e.id === 'xsession.cortex-debug')!.buildMissing, []);
+    // Without the source checkout there is nothing to build from.
+    rmSync(path.join(missing.root, 'src', 'cortex-debug'), { recursive: true, force: true });
     const status = await vscodeStatus();
     const cortex = status.extensions.find(e => e.id === 'xsession.cortex-debug')!;
     assert.equal(cortex.build, undefined);
-    assert.ok(cortex.buildMissing.some(m => /node_modules/.test(m)), cortex.buildMissing.join('; '));
+    assert.ok(cortex.buildMissing.some(m => /the source/.test(m)), cortex.buildMissing.join('; '));
     assert.ok(!status.canInstall);
     const lines: string[] = [];
     const installed = await installExtensions(line => lines.push(line));
     assert.equal(installed.length, 4);
-    assert.ok(lines.some(l => /xsession\.cortex-debug: cannot build offline, missing .*node_modules/.test(l)));
-    assert.ok(lines.some(l => /npm ci/.test(l)), 'the log gives the build command');
+    assert.ok(lines.some(l => /xsession\.cortex-debug: cannot build, missing the source/.test(l)), lines.join('\n'));
+    assert.ok(lines.some(l => /git submodule update --init/.test(l)), 'the log says how to get the source');
     const result = await openInVscode(missing.project, { autoInstall: true }, () => {});
     assert.ok(result.commandLine.endsWith(missing.project));
     assert.ok(!existsSync(path.join(missing.ext, 'xsession.cortex-debug-1.13.0-pre11')));

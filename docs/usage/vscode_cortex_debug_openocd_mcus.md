@@ -175,13 +175,13 @@ project's pin setup as `pin_config.zpinproj` for pin_configurator.
 **Open in VS Code** checks the cortex-debug fork and its four extension
 dependencies from `externals/` (publisher `xsession`). Upstream `marus25` or
 `mcu-debug` builds do not count. If one is missing or older than the local
-`.vsix` build, the GUI builds and installs all five offline in dependency
-order, then opens VS Code. When a build cannot run offline, the panel names
-what is missing.
+`.vsix` build, the GUI builds and installs all five in dependency order, then
+opens VS Code. Missing build dependencies are downloaded by that build; only
+Node.js (npm) has to be installed.
 
-The build needs each fork's dependencies once (`npm ci`, or
-`yarn install --frozen-lockfile` for peripheral-viewer; `npx yarn@1` works
-when yarn is not installed). Before packaging, the GUI:
+The build installs each fork's dependencies once when they are missing
+(`npm ci`, or `yarn install --frozen-lockfile` for peripheral-viewer, through
+`npx yarn@1` when yarn is not installed). Before packaging, the GUI:
 
 - builds the shared `debug-tracker-vscode/lib` when it has no `dist/`;
 - runs the fork's own `vscode:prepublish`;

@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import type { ChipIdentity } from '../../shared/identify';
+import type { DetectedAdapter } from '../../shared/protocol';
 import { sessionLabel, useOpenOcd } from '../state/OpenOcdContext';
 import type { PageId, SessionConfig } from '../types';
 import { adapterSerial, lastOpenOcdError, launchProblem, withAdapterSerial } from '../utils/session';
@@ -92,8 +94,11 @@ export function SessionSetup({ go }: { go: (page: PageId) => void }) {
     disconnectTcl,
     settings,
     addLog,
-    logs
+    logs,
+    bridge
   } = useOpenOcd();
+  const [chips, setChips] = useState<Record<string, ChipIdentity>>({});
+  const [identifying, setIdentifying] = useState(false);
 
   useEffect(() => {
     if (wsConnected && !catalog && !scanningConfigs) void scanConfigs().catch(() => undefined);
@@ -122,6 +127,47 @@ export function SessionSetup({ go }: { go: (page: PageId) => void }) {
     const nextArgs = buildOpenOcdArgs(next, catalog?.root);
     addLog('action', `Selected detected interface ${adapterName}; debug interface config set to ${configPath}`);
     addLog('command', `PROCESS PREVIEW: ${quoteCommand([next.executable || 'openocd', ...nextArgs])}`);
+  }
+
+  /** Use a probe and the chip found behind it: interface, target, and the serial when probes share a USB ID. */
+  function applyIdentified(adapter: DetectedAdapter, chip: ChipIdentity, target: string, list: DetectedAdapter[] = adapters ?? []) {
+    const interfaceCfg = chip.interfaceCfg ?? adapter.suggestedConfigs[0] ?? session.interfaceCfg;
+    const twins = list.filter(other => other.vendorId === adapter.vendorId && other.productId === adapter.productId).length > 1;
+    const next: SessionConfig = {
+      ...session, mode: 'interface-target', interfaceCfg, targetCfg: target,
+      extraArgs: withAdapterSerial(session.extraArgs, twins && adapter.serial ? adapter.serial : '', twins ? adapter.product : '')
+    };
+    setSession(next);
+    addLog('action', `${adapter.name}: ${chip.summary} -> interface/${interfaceCfg} + target/${target}`);
+    addLog('command', `PROCESS PREVIEW: ${quoteCommand([next.executable || 'openocd', ...buildOpenOcdArgs(next, catalog?.root)])}`);
+  }
+
+  /** Scan the USB probes, then read which chip is behind each one (read-only) and fill the target when clear. */
+  async function scanAndIdentify() {
+    let found: DetectedAdapter[];
+    try { found = await scanAdapters(); } catch { return; }
+    if (!found.length) return;
+    if (status.process.running) addLog('info', 'OpenOCD is running: the probe it uses is busy and cannot be identified until it is stopped');
+    setIdentifying(true);
+    try {
+      const results = await bridge.identifyTargets(found, session.executable);
+      setChips(Object.fromEntries(results.map(result => [result.adapterId, result])));
+      for (const result of results) {
+        const adapter = found.find(item => item.id === result.adapterId);
+        addLog(result.ok ? 'info' : 'error', `${adapter?.name ?? result.adapterId}${result.serial ? ` (SN ${result.serial})` : ''}: ${result.summary}`);
+      }
+      const exact = results.filter(result => result.ok && result.targets.length === 1);
+      if (exact.length === 1) {
+        const adapter = found.find(item => item.id === exact[0].adapterId);
+        if (adapter) applyIdentified(adapter, exact[0], exact[0].targets[0], found);
+      } else if (exact.length > 1) {
+        addLog('info', `${exact.length} chips identified: pick one with its Use button`);
+      }
+    } catch (error) {
+      addLog('error', error instanceof Error ? error.message : String(error));
+    } finally {
+      setIdentifying(false);
+    }
   }
 
   return (
@@ -198,7 +244,15 @@ export function SessionSetup({ go }: { go: (page: PageId) => void }) {
         <Card
           title="Detected programming interfaces"
           subtitle="USB debug probes and JTAG/SWD adapters visible to this machine"
-          actions={<button onClick={() => void scanAdapters().catch(() => undefined)} disabled={!wsConnected || scanningAdapters}>{scanningAdapters ? 'Scanning…' : 'Scan adapters'}</button>}
+          actions={
+            <div className="button-row">
+              <button onClick={() => void scanAdapters().catch(() => undefined)} disabled={!wsConnected || scanningAdapters || identifying}>{scanningAdapters && !identifying ? 'Scanning…' : 'Scan adapters'}</button>
+              <button className="primary" onClick={() => void scanAndIdentify()} disabled={!wsConnected || scanningAdapters || identifying}
+                title="Scan the probes, read which chip is connected to each (debug ID registers only: no halt, no reset), and fill the target">
+                {identifying ? 'Identifying chips…' : 'Scan and identify chips'}
+              </button>
+            </div>
+          }
         >
           {adapters === undefined && !scanningAdapters && <p className="muted">Adapter scan has not run yet.</p>}
           {adapters?.length === 0 && !scanningAdapters && <p className="muted">No recognizable programming interface detected. Check USB power, drivers, and cable connections.</p>}
@@ -219,6 +273,33 @@ export function SessionSetup({ go }: { go: (page: PageId) => void }) {
                   {adapter.driver && <span>driver {adapter.driver}</span>}
                 </div>
                 {adapter.notes.length > 0 && <p>{adapter.notes.join(' ')}</p>}
+                {chips[adapter.id] && (() => {
+                  const chip = chips[adapter.id];
+                  return (
+                    <div className={`callout ${chip.ok ? 'good' : 'bad'}`} title={chip.log ? 'OpenOCD output is in the details below' : undefined}>
+                      <strong>{chip.ok ? 'Chip: ' : 'No chip identified: '}</strong>{chip.summary}
+                      {chip.notes.length > 0 && <div className="muted">{chip.notes.join(' ')}</div>}
+                      {chip.ok && chip.targets.length > 0 && (
+                        <div className="adapter-configs">
+                          {chip.targets.map(target => {
+                            const inUse = session.mode === 'interface-target' && session.targetCfg === target && session.interfaceCfg === (chip.interfaceCfg ?? '');
+                            return (
+                              <button key={target} className={inUse ? 'primary' : 'secondary'} onClick={() => applyIdentified(adapter, chip, target)}>
+                                {inUse ? 'In use: ' : 'Use '}{chip.interfaceCfg} + {target}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {chip.log && (
+                        <details>
+                          <summary className="muted">OpenOCD output</summary>
+                          <OutputPanel output={chip.log} />
+                        </details>
+                      )}
+                    </div>
+                  );
+                })()}
                 {adapter.childDevices.length > 1 && <small>USB interfaces: {adapter.childDevices.join(' · ')}</small>}
                 <div className="adapter-configs">
                   {adapter.suggestedConfigs.map(config => {

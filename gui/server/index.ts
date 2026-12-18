@@ -10,6 +10,7 @@ import type { BridgeStatus, ClientMessage, ConfigCatalog, ConfigItem, ServerMess
 import type { CcsGenerateRequest } from '../shared/ccsSetup';
 import type { VscodeGenerateRequest } from '../shared/vscodeSetup';
 import { scanConnectedAdapters } from './adapters';
+import { identifyAdapters } from './identify';
 import { generateVscodeSetup, importMplabxProject, resolveOpenOcd } from './mplabx';
 import { generateCcsVscodeSetup, importCcsProject } from './ccs';
 import { generateStm32VscodeSetup, importStm32Project } from './stm32';
@@ -372,6 +373,22 @@ async function handleMessage(ws: WebSocket, raw: string): Promise<void> {
           send(ws, { type: 'adapters', id: message.id, adapters });
         } catch (error) {
           send(ws, { type: 'adapters', id: message.id, error: error instanceof Error ? error.message : String(error) });
+        }
+        break;
+      }
+      case 'identifyTargets': {
+        try {
+          const input = (message.executable ?? '').trim().replace(/^['"]|['"]$/g, '');
+          const executable = !input || /^openocd(\.exe)?$/i.test(input) ? await defaultOpenOcd() : input;
+          const catalog = await scanConfigs().catch(() => undefined);
+          const results = await identifyAdapters(message.adapters, {
+            executable,
+            scriptRoot: defaultConfigRoot,
+            catalogTargets: catalog?.targets.map(item => item.path)
+          });
+          send(ws, { type: 'targetsIdentified', id: message.id, results });
+        } catch (error) {
+          send(ws, { type: 'targetsIdentified', id: message.id, error: error instanceof Error ? error.message : String(error) });
         }
         break;
       }
