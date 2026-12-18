@@ -315,8 +315,9 @@ export async function vscodeStatus(): Promise<VscodeStatus> {
   const records = readRecords(dir);
   const extensions: ExtensionStatus[] = FORK_EXTENSIONS.map(ext => {
     const source = sourceInfo(ext);
-    const id = source.id ?? ext.id;
-    if (source.id && source.id !== ext.id) notes.push(`${ext.folder}/package.json publishes ${source.id}, expected ${ext.id}`);
+    // Only our fork (publisher xsession) counts as installed; upstream builds are reported, never taken for it.
+    const id = ext.id;
+    if (source.id && source.id !== ext.id) notes.push(`${ext.folder}/package.json publishes ${source.id}, expected the fork's ${ext.id}`);
     const build = localBuild(id, source.name ?? ext.id.split('.')[1], source);
     const own = installed.list.find(e => e.id === id);
     const record = own ? records[id] : undefined;

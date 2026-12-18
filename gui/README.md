@@ -32,7 +32,9 @@ on the Overview, and the run-control buttons are off.
 - NAND flash, RTOS awareness, PLD bitstream loading, and SVF/XSVF boundary-scan playback
 - Exact process/Tcl command auditing (`PROCESS TX`, `TCL TX`, and responses) in the filterable/exportable diagnostics log
 - Persistent user settings
-- MPLAB X and Code Composer Studio project importers that generate a ready-to-use VS Code cortex-debug setup (`.vscode/launch.json`, `tasks.json`, per-project OpenOCD configs)
+- MPLAB X, Code Composer Studio and STM32CubeMX/CubeIDE project importers that generate a ready-to-use VS Code cortex-debug setup (`.vscode/launch.json`, `tasks.json`, per-project OpenOCD configs)
+- “Make pin configurator project”: the pin setup of an imported project (`.ioc`, MCC/init code, SysConfig, C2000 GPIO code) written as a pin_configurator project
+- “Open in VS Code” with a readiness check of the cortex-debug fork and its four extensions, offline build + install of the local `.vsix` files, then `code <folder>`
 
 ## Architecture
 
@@ -121,7 +123,7 @@ debugging setup under `<workspace>/.vscode/`:
 
 - `launch.json` — cortex-debug `launch` and `attach` configurations per project
 - `tasks.json` — “Flash …” tasks that run plain OpenOCD `program` + verify
-- `openocd/<name>-debug.cfg` / `<name>-program.cfg` (MPLAB X) or `<name>-target.cfg` (CCS)
+- `openocd/<name>-debug.cfg` / `<name>-program.cfg` (MPLAB X) or `<name>-target.cfg` (CCS, STM32)
 - `renode/<name>.resc` (+ `<name>-img/*.bin` for dsPIC) — embeddyn Renode sessions, opt-in
 
 ### embeddyn Renode sessions (`--renode` / “Renode” checkbox)
@@ -167,7 +169,106 @@ target family, and generates the matching interface/target cfg:
   hex2000 `.out` → `.hex` conversion task when `hex2000.exe` is found.
 - **MSP430 / unknown**: reported but not generated (no target cfgs ship here).
 
-Both importers can also be driven from the CLI:
+### STM32 (STM32CubeMX `.ioc`, STM32CubeIDE `.project`/`.cproject`)
+
+Scans a folder for `.ioc` files and CubeIDE projects (a multi-core CubeIDE
+sub-project inherits the `.ioc` of its parent). From the `.ioc` it reads
+`Mcu.UserName`/`Mcu.Name`/`Mcu.Package`, every pin (signal, `GPIO_Label`,
+mode, pull, speed, locked), `Mcu.IP*` and the `RCC.*` clock settings; from the
+project the device (`target_mcu`), the startup file, the linker scripts and the
+ELF/HEX under `Debug`, `Release` or `build`. It generates:
+
+- `openocd/<name>-target.cfg` — `interface/stlink.cfg`, SWD,
+  `target/stm32<series>x.cfg` (`stm32l0.cfg`, `stm32wbx.cfg`, … where the name
+  differs), `reset_config srst_only srst_nogate`, and the probe chosen by
+  `STLINK_SERIAL` (`adapter serial`), as in `examples/st/`.
+- `launch.json` — cortex-debug launch (runs to `main`), attach, and attach to an
+  OpenOCD already running on :3333. With an ST-LINK serial set, it goes into
+  `openOCDPreConfigLaunchCommands` as `set STLINK_SERIAL …` (cortex-debug does
+  not hand its `serialNumber` to OpenOCD). `svdFile` comes from `STM32_SVD_DIR`
+  when that folder has the part's SVD.
+- `tasks.json` — “Flash …”: `program <elf> verify reset exit`.
+
+GDB is `arm-none-eabi-gdb` (`ARM_GDB_BIN`, else `ARM_GCC_BIN`, else the path).
+
+### Pin configurator project (“Make pin configurator project”)
+
+For every import kind the Project page scans the pin setup of the selected
+projects and writes `pin_config.zpinproj` into the project folder, the
+documented project format of pin_configurator (`version 1`, `board_id`,
+`pin_states`, `periph_states`; the import details stay in
+`tabs.project_import`). Sources:
+
+| Kind | Read from |
+|---|---|
+| STM32 | the `.ioc` (pins, labels, modes, pulls, open drain, IPs, RCC) |
+| MPLAB X | MCC/Melody `pin_manager.c/.h` (`TRIS`/`LAT`/`ODC`/`ANSEL`/`CNPU`, PPS `RPOR`/`RPINR`, `_SetHigh` labels), plain init code (bit and register writes, `AD1PCFG`), `#pragma config` / `_FOSC(...)`, drivers in use from MCC file names or registers |
+| CCS | SysConfig `.syscfg` (MSPM0: GPIO names/direction/pulls, `$assign` pins and `ball.N`); C2000 without SysConfig: `GpioCtrlRegs` mux/dir/pull-up and `GPIO_setPinConfig` |
+
+Each pin is shown as **exact** (the same function exists on that board pin),
+**approximate** (kept as a GPIO or name, e.g. analog or oscillator pins, EXTI
+lines, fixed pins of a dsPIC30F peripheral inferred from the driver in use) or
+**unmatched**. The device and package are matched against pin_configurator's
+boards (`stm32l476_lqfp64`, `lp_mspm0g3507`, `dspic33fj128mc802`, …); a device
+or package it does not have is reported with what would be needed (a board
+package for that part), and nothing is written. “Open pin configurator” starts
+its web server (or uses `PIN_CONFIGURATOR_URL`); load the file with *Load
+Project File*.
+
+pin_configurator is found at `PIN_CONFIGURATOR_HOME` (default: the
+`pin_configurator` checkout next to the openocd repository) and run with
+`PIN_CONFIGURATOR_PYTHON` (default: its `.venv`, else `python3`). The board
+data is read through `server/pinconfig_bridge.py`, which imports
+pin_configurator's own modules; `check <file>` there loads a project file the
+way pin_configurator does.
+
+## Open in VS Code
+
+The Project page's **Open in VS Code** panel opens `code <imported folder>`
+after checking the five extensions the setup needs — only the forks from this
+repository's `externals/` (publisher `xsession`) count:
+
+| Extension | Source |
+|---|---|
+| `xsession.debug-tracker-vscode` | `externals/debug-tracker-vscode` |
+| `xsession.memory-view` | `externals/memview` |
+| `xsession.rtos-views` | `externals/rtos-views` |
+| `xsession.peripheral-viewer` | `externals/peripheral-viewer` |
+| `xsession.cortex-debug` | `externals/cortex-debug` |
+
+For each it shows the source version and git commit, the newest local `.vsix`
+(`<id>-<version>-<commit7>.vsix` with a `.vsix.json` sidecar), and what
+`code --list-extensions --show-versions` and the extensions folder report.
+Upstream `marus25.*` / `mcu-debug.*` builds are only listed: they never count
+as installed, and the fork is installed next to them.
+
+When one of the five is missing or older than the local build, **Open in VS
+Code** builds (offline: `vsce package` with the extension's existing
+`node_modules`) and installs all five in dependency order, cortex-debug last
+(`code --install-extension <vsix> --force`), logs every change as
+`old -> new (commit)`, checks again and then opens VS Code. The checkbox turns
+the automatic install off (also `OPENOCD_STUDIO_VSCODE_AUTO_INSTALL=0`). Nothing
+is downloaded: when an extension's `node_modules` or `@vscode/vsce` is missing,
+the panel names what is missing and the command that would build it (for
+example `npm ci && npx @vscode/vsce package --out …`), and VS Code still opens.
+
+| Variable | Meaning |
+|---|---|
+| `OPENOCD_STUDIO_CODE` | the `code` executable (default: the path, then the usual Linux/Windows/macOS install folders) |
+| `OPENOCD_STUDIO_VSCODE_ARGS` | extra arguments for every `code` call |
+| `OPENOCD_STUDIO_VSCODE_USER_DATA_DIR` | `--user-data-dir` (a separate VS Code profile, e.g. for tests) |
+| `OPENOCD_STUDIO_VSCODE_EXTENSIONS_DIR` | `--extensions-dir` |
+| `OPENOCD_STUDIO_VSCODE_AUTO_INSTALL` | `0` turns the automatic install off by default |
+| `OPENOCD_STUDIO_VSIX_DIR` | where `.vsix` builds are kept (default `build/vscode-extensions`) |
+| `OPENOCD_STUDIO_EXTENSIONS_SRC` | folder with the five extension sources (default `externals/`) |
+| `OPENOCD_STUDIO_VSCE` | the `vsce` script (default: the extension's or the GUI's `node_modules`, the path, the npx cache) |
+| `PIN_CONFIGURATOR_HOME`, `PIN_CONFIGURATOR_PYTHON`, `PIN_CONFIGURATOR_URL` | pin_configurator checkout, its Python, an already running instance |
+| `STM32_SVD_DIR` | folder with ST's SVD files for the STM32 launch configurations |
+
+Tests use a stand-in `code` script and throwaway folders, never the real VS
+Code profile.
+
+The MPLAB X and CCS importers can also be driven from the CLI:
 
 ```sh
 npm run mplabx -- import <folder>

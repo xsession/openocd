@@ -392,7 +392,6 @@ async function handleMessage(ws: WebSocket, raw: string): Promise<void> {
             : message.kind === 'stm32'
               ? await importStm32Project(message.root)
               : await importMplabxProject(message.root);
-            : await importMplabxProject(message.root);
           send(ws, { type: 'projectImport', id: message.id, kind: message.kind, result });
         } catch (error) {
           send(ws, { type: 'projectImport', id: message.id, kind: message.kind, error: error instanceof Error ? error.message : String(error) });
@@ -406,7 +405,6 @@ async function handleMessage(ws: WebSocket, raw: string): Promise<void> {
             : message.kind === 'stm32'
               ? await generateStm32VscodeSetup(message.request as Stm32GenerateRequest)
               : await generateVscodeSetup(message.request as VscodeGenerateRequest);
-            : await generateVscodeSetup(message.request as VscodeGenerateRequest);
           send(ws, { type: 'vscodeSetup', id: message.id, report });
         } catch (error) {
           send(ws, { type: 'vscodeSetup', id: message.id, error: error instanceof Error ? error.message : String(error) });

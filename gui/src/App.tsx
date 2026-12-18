@@ -19,7 +19,7 @@ import type { PageId } from './types';
 const navigation: Array<{ id: PageId; label: string; hint: string }> = [
   { id: 'overview', label: 'Overview', hint: 'Status and quick actions' },
   { id: 'setup', label: 'Session Setup', hint: 'Launch configurations' },
-  { id: 'project', label: 'Projects', hint: 'MPLAB X / CCS import' },
+  { id: 'project', label: 'Projects', hint: 'MPLAB X / CCS / STM32 import' },
   { id: 'console', label: 'Console', hint: 'Tcl command interface' },
   { id: 'targets', label: 'Targets', hint: 'Examination and events' },
   { id: 'memory', label: 'Memory', hint: 'Read and write memory' },

@@ -6,12 +6,12 @@ import { Card, OutputPanel } from './common';
 const AUTO_KEY = 'openocd-studio.vscode.autoInstall';
 
 const STATE_LABEL: Record<string, string> = {
-  missing: 'not installed',
-  older: 'older installed',
-  'other-build': 'other build installed',
+  missing: 'missing',
+  older: 'older',
+  'other-build': 'other build',
   same: 'up to date',
-  'newer-installed': 'newer installed',
-  'no-local-build': 'installed (no local build)'
+  'newer-installed': 'newer',
+  'no-local-build': 'no local build'
 };
 
 function short(commit?: string): string {
@@ -103,7 +103,7 @@ export function VscodePanel({ root }: { root: string }) {
       actions={<button disabled={checking || Boolean(busy)} onClick={() => void check()}>{checking ? 'Checking…' : 'Re-check'}</button>}
     >
       <div className="vscode-ready" data-testid="vscode-ready">
-        <div className="muted" style={{ fontSize: '0.72rem', lineHeight: 1.5 }}>
+        <div className="muted" style={{ fontSize: '0.72rem', lineHeight: 1.5, overflowWrap: 'anywhere' }}>
           <div>VS Code: <span className="mono">{status ? (status.code || 'not found (set OPENOCD_STUDIO_CODE)') : '…'}</span>{status?.codeVersion ? ` · ${status.codeVersion}` : ''}</div>
           <div>Extensions: <span className="mono">{status?.extensionsDir ?? '…'}</span>{status?.isolated ? ' · isolated profile' : ''}</div>
           <div>Builds: <span className="mono">{status?.vsixDir ?? '…'}</span> · vsce: <span className="mono">{status ? (status.vsce ?? 'not found') : '…'}</span></div>
@@ -119,7 +119,7 @@ export function VscodePanel({ root }: { root: string }) {
           </div>
         )}
         {status && (
-          <div className={`callout ${status.ready ? 'good' : ''}`} style={{ fontSize: '0.74rem' }}>
+          <div className={`callout ${status.ready ? 'good' : ''}`} style={{ fontSize: '0.74rem', overflowWrap: 'anywhere' }}>
             {status.ready
               ? 'Ready: all five extensions are installed and match the local builds.'
               : status.needsInstall
@@ -172,7 +172,10 @@ function ExtensionRow({ ext }: { ext: ExtensionStatus }) {
         {ext.buildStale && <div className="muted">older than source</div>}
       </td>
       <td className="mono" style={{ fontSize: '0.68rem' }}>{ext.installed ? `${ext.installed.version} ${short(ext.installed.commit)}` : <span className="muted">—</span>}</td>
-      <td><span className={`status-pill ${good ? 'active' : ''}`}><i />{STATE_LABEL[ext.state] ?? ext.state}{needsInstall(ext.state) ? ' -> install' : ''}</span></td>
+      <td>
+        <span className={`status-pill ${good ? 'active' : ''}`} style={{ whiteSpace: 'nowrap' }}><i />{STATE_LABEL[ext.state] ?? ext.state}</span>
+        {needsInstall(ext.state) && <div className="muted" style={{ fontSize: '0.64rem' }}>-&gt; install</div>}
+      </td>
     </tr>
   );
 }

@@ -164,3 +164,17 @@ Both write `.vscode/launch.json`, `.vscode/tasks.json` and per-project OpenOCD
 configs under the chosen workspace root, resolving the OpenOCD binary, script
 tree, GDB toolchain, SVD files and (for C2000) `hex2000` from the local
 machine. See `gui/README.md` for details.
+
+The GUI's **Projects** page also imports STM32CubeMX `.ioc` and STM32CubeIDE
+projects: it writes an ST-LINK + `target/stm32<series>x.cfg` config, and an
+ST-LINK serial goes into `openOCDPreConfigLaunchCommands` as
+`set STLINK_SERIAL …`, because cortex-debug does not pass `serialNumber` to
+OpenOCD. For all three kinds, **Make pin configurator project** writes the
+project's pin setup as `pin_config.zpinproj` for pin_configurator.
+
+**Open in VS Code** checks the cortex-debug fork and its four extension
+dependencies from `externals/` (publisher `xsession`). Upstream `marus25` or
+`mcu-debug` builds do not count. If one is missing or older than the local
+`.vsix` build, the GUI builds and installs all five offline in dependency
+order, then opens VS Code. When a build cannot run offline, the panel names
+what is missing.

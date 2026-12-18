@@ -807,7 +807,12 @@ export function buildPinConfigProject(scan: PinScan, board: PcBoard, boardId: st
   if (droppedImplicit) notes.push(`${droppedImplicit} register bit(s) for port pins this package does not have were skipped`);
   const pinStates: Record<string, unknown> = {};
   for (const [key, state] of Object.entries(states)) {
-    const entry: Record<string, unknown> = { af: state.af, props: state.props };
+    // The same fields pin_configurator's own serializePinStates() writes.
+    const af = state.af && {
+      function_id: state.af.function_id, name: state.af.name, pincm: state.af.pincm,
+      peripheral: state.af.peripheral, signal: state.af.signal, direction: state.af.direction || 'io'
+    };
+    const entry: Record<string, unknown> = { af, props: state.props };
     if (state.custom_name) entry.custom_name = state.custom_name;
     pinStates[key] = entry;
   }
