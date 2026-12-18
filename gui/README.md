@@ -182,6 +182,28 @@ npm run ccs -- generate <folder> [--project <name>]... [--ccxml <file>] [--build
 - Paths used for images, dumps, SVD files, and the OpenOCD executable are interpreted on the machine running the bridge.
 - For repository-local sessions, `.` as the working directory means the OpenOCD repository root.
 
+## Choosing files and folders
+
+Every field that takes a path has a **Browse…** button (`src/components/PathInput.tsx`): the OpenOCD executable and
+working folder in Session Setup, the image file on the Flash and Memory pages, the dump file, the SVD file of
+Peripherals, the MPLAB X / CCS project folder, and the NAND image, bitstream, SVF and XSVF files on the Advanced page. The panel under the field lists folders of the
+computer the bridge runs on, so the chosen path is one OpenOCD can open, also when the page is shown in another
+browser or framed by the embeddyn Lab.
+
+- **↑** goes up, **⌂** to the home folder, **Drive** (Windows) to another drive; a click on a folder opens it, a
+  click on a file takes it.
+- A field that expects certain files (`.elf .hex .bin`, `.svd`, `.svf` ...) lists only those; **all files** shows
+  every file.
+- Relative paths start in the session's working folder (`.` is the OpenOCD tree for repository-local sessions).
+- The dump file is a folder plus the name typed in the field (**Save here**); a folder field lists folders only
+  (**Use this folder**).
+
+![Browse beside the image field of the Flash page](docs/images/path-browse.png)
+
+The listing travels over the bridge's WebSocket as a `listDir` message (`server/fileBrowser.ts`; at most 5,000
+entries a folder, dot-files only when asked). `npm test` runs `tests/path-fields.test.ts`, which fails when a field
+labelled as a file, folder, directory, executable or path is a bare `<input>` instead of a `PathInput`.
+
 ## Embedding and links
 
 After `npm run build`, `node dist-electron/server.mjs` serves the page and the bridge on one port (`OPENOCD_GUI_PORT`, default 4500; `/api/health` answers). `OPENOCD_GUI_EMBED_ORIGINS` lists the origins that may show the page in a frame (none by default); `OPENOCD_GUI_PUBLIC` points at another built page folder. Links: `?target=`, `?interface=`, `?board=` (a `.cfg` name), `?page=`, `?ws=`, `?embed=1` (no brand block).
