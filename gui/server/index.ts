@@ -7,6 +7,12 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { BridgeStatus, ClientMessage, ConfigCatalog, ConfigItem, ServerMessage } from '../shared/protocol';
 import { scanConnectedAdapters } from './adapters';
+import { generateVscodeSetup, importMplabxProject, resolveOpenOcd } from './mplabx';
+import { generateCcsVscodeSetup, importCcsProject } from './ccs';
+import { generateStm32VscodeSetup, importStm32Project } from './stm32';
+import type { Stm32GenerateRequest } from '../shared/stm32Setup';
+import { makePinConfigProject, startPinConfigurator, stopPinConfigurator } from './pinconfig';
+import { installExtensions, openInVscode, vscodeStatus } from './vscodeExtensions';
 
 const serverDir = path.dirname(fileURLToPath(import.meta.url));
 const guiRoot = path.resolve(serverDir, '..');
@@ -362,10 +368,87 @@ async function handleMessage(ws: WebSocket, raw: string): Promise<void> {
       case 'readFile':
         await handleFileRead(ws, message.id, message.path);
         break;
+      case 'listDir':
+        try {
+          send(ws, { type: 'listing', id: message.id, listing: listDirectory({ ...message.request, base: path.resolve(repositoryRoot, message.request?.base || '.') }) });
+        } catch (error) {
+          send(ws, { type: 'listing', id: message.id, error: error instanceof Error ? error.message : String(error) });
+        }
+        break;
+      case 'importProject': {
+        try {
+          const result = message.kind === 'ccs'
+            ? await importCcsProject(message.root)
+            : message.kind === 'stm32'
+              ? await importStm32Project(message.root)
+              : await importMplabxProject(message.root);
+          send(ws, { type: 'projectImport', id: message.id, kind: message.kind, result });
+        } catch (error) {
+          send(ws, { type: 'projectImport', id: message.id, kind: message.kind, error: error instanceof Error ? error.message : String(error) });
+        }
+        break;
+      }
+      case 'generateVscode': {
+        try {
+          const report = message.kind === 'ccs'
+            ? await generateCcsVscodeSetup(message.request as CcsGenerateRequest)
+            : message.kind === 'stm32'
+              ? await generateStm32VscodeSetup(message.request as Stm32GenerateRequest)
+              : await generateVscodeSetup(message.request as VscodeGenerateRequest);
+          send(ws, { type: 'vscodeSetup', id: message.id, report });
+        } catch (error) {
+          send(ws, { type: 'vscodeSetup', id: message.id, error: error instanceof Error ? error.message : String(error) });
+        }
+        break;
+      }
+      case 'makePinConfig':
+        try {
+          send(ws, { type: 'pinConfig', id: message.id, report: await makePinConfigProject(message.request) });
+        } catch (error) {
+          send(ws, { type: 'pinConfig', id: message.id, error: errorText(error) });
+        }
+        break;
+      case 'startPinConfigurator':
+        try {
+          send(ws, { type: 'pinConfigurator', id: message.id, ...(await startPinConfigurator()) });
+        } catch (error) {
+          send(ws, { type: 'pinConfigurator', id: message.id, error: errorText(error) });
+        }
+        break;
+      case 'vscodeStatus':
+        try {
+          send(ws, { type: 'vscodeStatus', id: message.id, status: await vscodeStatus() });
+        } catch (error) {
+          send(ws, { type: 'vscodeStatus', id: message.id, error: errorText(error) });
+        }
+        break;
+      case 'vscodeInstall': {
+        const log = (line: string) => send(ws, { type: 'vscodeLog', jobId: message.jobId, line });
+        try {
+          const installed = await installExtensions(log, { build: message.build });
+          send(ws, { type: 'vscodeInstalled', id: message.id, installed, status: await vscodeStatus() });
+        } catch (error) {
+          send(ws, { type: 'vscodeInstalled', id: message.id, error: errorText(error) });
+        }
+        break;
+      }
+      case 'openVscode': {
+        const log = (line: string) => send(ws, { type: 'vscodeLog', jobId: message.jobId, line });
+        try {
+          send(ws, { type: 'vscodeOpened', id: message.id, result: await openInVscode(message.root, { autoInstall: message.autoInstall }, log) });
+        } catch (error) {
+          send(ws, { type: 'vscodeOpened', id: message.id, error: errorText(error) });
+        }
+        break;
+      }
     }
   } catch (error) {
     send(ws, { type: 'error', message: error instanceof Error ? error.message : String(error) });
   }
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 async function serveHttp(request: http.IncomingMessage, response: http.ServerResponse): Promise<void> {
@@ -440,9 +523,11 @@ httpServer.on('error', error => {
 
 process.on('SIGINT', () => {
   stopChild(true);
+  stopPinConfigurator();
   process.exit(0);
 });
 process.on('SIGTERM', () => {
   stopChild(true);
+  stopPinConfigurator();
   process.exit(0);
 });

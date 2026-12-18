@@ -1,3 +1,12 @@
+import type { MplabxImportResult } from './mplabx';
+import type { CcsImportResult } from './ccs';
+import type { CcsGenerateRequest, CcsSetupReport } from './ccsSetup';
+import type { VscodeGenerateRequest, VscodeSetupReport } from './vscodeSetup';
+import type { Stm32ImportResult } from './stm32';
+import type { Stm32GenerateRequest } from './stm32Setup';
+import type { PinConfigReport, PinConfigRequest } from './pinconfig';
+import type { VscodeOpenResult, VscodeStatus } from './vscodeExtensions';
+
 export interface ConfigItem {
   path: string;
   name: string;
@@ -46,6 +55,33 @@ export interface BridgeStatus {
   openOcdVersion?: string;
 }
 
+export type ProjectKind = 'mplabx' | 'ccs' | 'stm32';
+export type ProjectImportResult = MplabxImportResult | CcsImportResult | Stm32ImportResult;
+export type VscodeGeneratePayload = VscodeGenerateRequest | CcsGenerateRequest | Stm32GenerateRequest;
+export type VscodeSetupPayload = VscodeSetupReport | CcsSetupReport;
+
+/** What a Browse button asks the bridge for: one folder of the machine OpenOCD runs on. */
+export interface DirListingRequest {
+  path?: string;
+  kind?: 'file' | 'dir';
+  extensions?: string[];
+  hidden?: boolean;
+  /** The folder a relative `path` is taken from (OpenOCD's working directory). */
+  base?: string;
+}
+
+export interface DirListing {
+  path: string;
+  parent: string;
+  home: string;
+  sep: string;
+  roots: string[];
+  entries: { name: string; dir: boolean; size: number }[];
+  more: number;
+  selected: string;
+  error: string;
+}
+
 export type ClientMessage =
   | { type: 'connect'; host: string; port: number }
   | { type: 'disconnect' }
@@ -55,6 +91,17 @@ export type ClientMessage =
   | { type: 'scanConfigs'; id: string; root?: string }
   | { type: 'scanAdapters'; id: string }
   | { type: 'readFile'; id: string; path: string };
+  | { type: 'readFile'; id: string; path: string }
+  | { type: 'listDir'; id: string; request: DirListingRequest }
+  | { type: 'importProject'; id: string; kind: ProjectKind; root: string }
+  | { type: 'generateVscode'; id: string; kind: ProjectKind; request: VscodeGeneratePayload }
+  | { type: 'makePinConfig'; id: string; request: PinConfigRequest }
+  | { type: 'startPinConfigurator'; id: string }
+  | { type: 'vscodeStatus'; id: string }
+  /** Build (offline, when possible) and install the five extensions; progress comes as vscodeLog with jobId. */
+  | { type: 'vscodeInstall'; id: string; jobId: string; build?: boolean }
+  /** Check, install when needed and allowed, then open `code <root>`. */
+  | { type: 'openVscode'; id: string; jobId: string; root: string; autoInstall?: boolean };
 
 export type ServerMessage =
   | { type: 'status'; status: BridgeStatus }
@@ -62,6 +109,16 @@ export type ServerMessage =
   | { type: 'configs'; id: string; catalog?: ConfigCatalog; error?: string }
   | { type: 'adapters'; id: string; adapters?: DetectedAdapter[]; error?: string }
   | { type: 'file'; id: string; path: string; content?: string; error?: string }
+  | { type: 'listing'; id: string; listing?: DirListing; error?: string }
+  | { type: 'projectImport'; id: string; kind: ProjectKind; result?: ProjectImportResult; error?: string }
+  | { type: 'vscodeSetup'; id: string; report?: VscodeSetupPayload; error?: string }
+  | { type: 'pinConfig'; id: string; report?: PinConfigReport; error?: string }
+  | { type: 'pinConfigurator'; id: string; url?: string; started?: boolean; pid?: number; error?: string }
+  | { type: 'vscodeStatus'; id: string; status?: VscodeStatus; error?: string }
+  | { type: 'vscodeInstalled'; id: string; installed?: Array<{ id: string; from?: string; to: string }>; status?: VscodeStatus; error?: string }
+  | { type: 'vscodeOpened'; id: string; result?: VscodeOpenResult; error?: string }
+  /** A progress line of a vscodeInstall/openVscode job (no id: it must not settle the pending request). */
+  | { type: 'vscodeLog'; jobId: string; line: string }
   | { type: 'processOutput'; stream: 'stdout' | 'stderr'; data: string }
   | { type: 'serverEvent'; event: string; data?: string }
   | { type: 'error'; message: string };
