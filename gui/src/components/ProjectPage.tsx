@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useOpenOcd } from '../state/OpenOcdContext';
 import { expectedArtifactPaths, type MplabxImportResult, type MplabxProject } from '../../shared/mplabx';
 import { DEBUG_TOOLS, deviceProfile, type DebugToolId } from '../../shared/microchip';
@@ -37,7 +37,25 @@ function ccsDevice(project: CcsProject): string | undefined {
 }
 
 export function ProjectPage() {
-  const { bridge, addLog } = useOpenOcd();
+  const { bridge, addLog, status } = useOpenOcd();
+  // Output of the OpenOCD started from this page (debug server / flash), shown under its buttons.
+  const [runOutput, setRunOutput] = useState('');
+  const runFromHere = useRef(false);
+  useEffect(() => {
+    const append = (text: string) => {
+      if (!runFromHere.current) return;
+      setRunOutput(previous => `${previous}${text}`.split('\n').slice(-60).join('\n'));
+    };
+    const offs = [
+      bridge.on('processOutput', payload => append(String((payload as { data?: string }).data ?? ''))),
+      bridge.on('error', message => append(`\nerror: ${String(message)}\n`)),
+      bridge.on('serverEvent', payload => {
+        const { event, data } = payload as { event?: string; data?: string };
+        if (event === 'process-exit') append(`\n[OpenOCD exited: ${data ?? ''}]\n`);
+      })
+    ];
+    return () => offs.forEach(off => off());
+  }, [bridge]);
   const [kind, setKind] = useState<ImportKind>('mplabx');
   const [importedKind, setImportedKind] = useState<ImportKind>('mplabx');
   const [root, setRoot] = useState('');
@@ -175,19 +193,46 @@ export function ProjectPage() {
     return expr.replace(/\$\{workspaceFolder\}/g, (result?.root ?? '').replace(/\\/g, '/'));
   }
 
+  /**
+   * Start OpenOCD for a project button. The bridge runs one OpenOCD at a time and refuses a second one, so when
+   * one is already running (a session from Session Setup, an earlier debug server) ask before replacing it.
+   */
+  function startOpenOcd(label: string, executable: string, args: string[]) {
+    const running = status.process?.running;
+    if (running && !window.confirm(`OpenOCD is already running:\n${status.process?.commandLine ?? ''}\n\nStop it and start ${label}?`)) {
+      setRunOutput(`${label}: not started, OpenOCD is already running (Stop it in the header, or confirm the replacement).`);
+      return;
+    }
+    addLog('action', `${label}: ${executable} ${args.join(' ')}`);
+    runFromHere.current = true;
+    setRunOutput(`$ ${executable} ${args.join(' ')}\n${running ? '[stopping the running OpenOCD first]\n' : ''}`);
+    try {
+      bridge.launch(executable, args, result?.root, Boolean(running));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      addLog('error', message);
+      setRunOutput(previous => `${previous}error: ${message}\n`);
+    }
+  }
+
+  /** Say on the page why a project button cannot start anything, instead of doing nothing. */
+  function cannotStart(label: string, reason: string) {
+    addLog('error', `${label}: ${reason}`);
+    setRunOutput(`${label}: ${reason}`);
+  }
+
   function launchConfig(kind2: ImportKind, projectDir: string, suffix: 'debug' | 'program', projectName?: string) {
-    if (!report?.resolved.openocdPath || !report.resolved.scriptRoot) return;
     const name = projectName ?? baseName(projectDir);
+    const label = `${name}: ${suffix === 'debug' ? 'debug server' : 'flash'}`;
+    if (!report?.resolved.openocdPath || !report.resolved.scriptRoot) {
+      cannotStart(label, 'OpenOCD or its scripts folder was not resolved; see "resolved" in the setup output');
+      return;
+    }
     const slug = slugify(name);
     const cfgName = kind2 === 'mplabx' ? `${slug}-${suffix}.cfg` : `${slug}-target.cfg`;
     const serial = kind2 === 'stm32' && report.resolved.stlinkSerial ? ['-c', `set STLINK_SERIAL ${report.resolved.stlinkSerial}`] : [];
     const args = ['-s', report.resolved.scriptRoot, ...serial, '-f', `${result?.root}/.vscode/openocd/${cfgName}`.replace(/\\/g, '/')];
-    addLog('action', `${suffix === 'debug' ? 'Debug server' : 'Flash'}: ${report.resolved.openocdPath} ${args.join(' ')}`);
-    try {
-      bridge.launch(report.resolved.openocdPath, args, result?.root);
-    } catch (error) {
-      addLog('error', error instanceof Error ? error.message : String(error));
-    }
+    startOpenOcd(label, report.resolved.openocdPath, args);
   }
 
   /** Flash a CCS target directly: init + program + shutdown through the generated target cfg. */
@@ -195,7 +240,15 @@ export function ProjectPage() {
     const ccsReport = report as CcsSetupReport | null;
     const entry = ccsReport?.targets.find(t => t.name === project.name);
     const hexAbs = absExpr(entry?.hexRel);
-    if (!report?.resolved.openocdPath || !report.resolved.scriptRoot || !hexAbs) return;
+    const label = `${project.name}: flash`;
+    if (!report?.resolved.openocdPath || !report.resolved.scriptRoot) {
+      cannotStart(label, 'OpenOCD or its scripts folder was not resolved; see "resolved" in the setup output');
+      return;
+    }
+    if (!hexAbs || entry?.artifactsFound === false) {
+      cannotStart(label, `no built image yet${hexAbs ? ` (expected ${hexAbs})` : ''}; build the project in CCS, then press Write .vscode files again`);
+      return;
+    }
     const slug = slugify(project.name);
     const cfg = `${result?.root}/.vscode/openocd/${slug}-target.cfg`.replace(/\\/g, '/');
     const args = [
@@ -205,28 +258,26 @@ export function ProjectPage() {
       '-c', `program {${hexAbs}} verify reset run`,
       '-c', 'shutdown'
     ];
-    addLog('action', `Flash ${project.name}: ${report.resolved.openocdPath} ${args.join(' ')}`);
-    try {
-      bridge.launch(report.resolved.openocdPath, args, result?.root);
-    } catch (error) {
-      addLog('error', error instanceof Error ? error.message : String(error));
-    }
+    startOpenOcd(label, report.resolved.openocdPath, args);
   }
 
   /** STM32: OpenOCD program + verify + reset through the generated ST-LINK cfg. */
   function stm32Flash(project: Stm32Project) {
     const entry = (report as CcsSetupReport | null)?.targets.find(t => t.name === project.name);
     const image = absExpr(entry?.hexRel);
-    if (!report?.resolved.openocdPath || !report.resolved.scriptRoot || !image) return;
+    const label = `${project.name}: flash`;
+    if (!report?.resolved.openocdPath || !report.resolved.scriptRoot) {
+      cannotStart(label, 'OpenOCD or its scripts folder was not resolved; see "resolved" in the setup output');
+      return;
+    }
+    if (!image) {
+      cannotStart(label, 'no image to flash; build the project first, then write the .vscode files again');
+      return;
+    }
     const cfg = `${result?.root}/.vscode/openocd/${slugify(project.name)}-target.cfg`.replace(/\\/g, '/');
     const serial = report.resolved.stlinkSerial ? ['-c', `set STLINK_SERIAL ${report.resolved.stlinkSerial}`] : [];
     const args = ['-s', report.resolved.scriptRoot, ...serial, '-f', cfg, '-c', `program {${image}} verify reset exit`];
-    addLog('action', `Flash ${project.name}: ${report.resolved.openocdPath} ${args.join(' ')}`);
-    try {
-      bridge.launch(report.resolved.openocdPath, args, result?.root);
-    } catch (error) {
-      addLog('error', error instanceof Error ? error.message : String(error));
-    }
+    startOpenOcd(label, report.resolved.openocdPath, args);
   }
 
   const pinProjects = selectedProjects.map(project => ({
@@ -385,7 +436,7 @@ export function ProjectPage() {
                 <div className="button-row">
                   {(selectedProjects as CcsProject[]).map(project => (
                     <span key={project.dir} style={{ display: 'inline-flex', gap: '0.3rem', alignItems: 'center' }}>
-                      <button onClick={() => launchConfig('ccs', project.dir, 'debug')} title="Start OpenOCD with the generated target cfg (GDB server on :3333)">{project.name}: debug server</button>
+                      <button onClick={() => launchConfig('ccs', project.dir, 'debug', project.name)} title="Start OpenOCD with the generated target cfg (GDB server on :3333)">{project.name}: debug server</button>
                       <button onClick={() => ccsFlash(project)} title="OpenOCD program + verify + reset through the generated target cfg">flash</button>
                     </span>
                   ))}
@@ -399,6 +450,14 @@ export function ProjectPage() {
                       <button onClick={() => stm32Flash(project)} title="OpenOCD program + verify + reset over the ST-LINK">flash</button>
                     </span>
                   ))}
+                </div>
+              )}
+              {runOutput && (
+                <div>
+                  <div className="muted" style={{ fontSize: '0.72rem', margin: '0.4rem 0 0.2rem' }}>
+                    OpenOCD {status.process?.running ? `running (pid ${status.process.pid ?? '?'})` : 'not running'} — full log on the Console page
+                  </div>
+                  <OutputPanel output={runOutput} />
                 </div>
               )}
               {report.files.filter(f => f.content).slice(0, 1).map(f => (
