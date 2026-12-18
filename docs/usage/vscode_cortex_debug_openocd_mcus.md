@@ -178,3 +178,14 @@ dependencies from `externals/` (publisher `xsession`). Upstream `marus25` or
 `.vsix` build, the GUI builds and installs all five offline in dependency
 order, then opens VS Code. When a build cannot run offline, the panel names
 what is missing.
+
+The build needs each fork's dependencies once (`npm ci`, or
+`yarn install --frozen-lockfile` for peripheral-viewer; `npx yarn@1` works
+when yarn is not installed). Before packaging, the GUI:
+
+- builds the shared `debug-tracker-vscode/lib` when it has no `dist/`;
+- runs the fork's own `vscode:prepublish`;
+- packages without the local `file:` dependency, which webpack has already
+  bundled and which vsce would refuse as a path outside the extension.
+
+Each fork's `package.json` and `node_modules` are restored afterwards.

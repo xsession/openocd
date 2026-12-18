@@ -266,6 +266,20 @@ async function writeRecord(extDir: string, id: string, record: InstallRecord): P
   await fs.writeFile(recordsFile(), `${JSON.stringify(all, null, 2)}\n`, 'utf8');
 }
 
+/** yarn 1 for the yarn-built fork (peripheral-viewer): PATH first, then a copy npx already fetched. */
+export function findYarn(): string | undefined {
+  const pathHit = onPath(process.platform === 'win32' ? ['yarn.cmd'] : ['yarn']);
+  if (pathHit) return pathHit;
+  const npxCache = path.join(process.env.npm_config_cache ?? path.join(os.homedir(), '.npm'), '_npx');
+  try {
+    for (const entry of readdirSync(npxCache)) {
+      const candidate = path.join(npxCache, entry, 'node_modules', '.bin', process.platform === 'win32' ? 'yarn.cmd' : 'yarn');
+      if (existsSync(candidate)) return candidate;
+    }
+  } catch { /* no npx cache */ }
+  return undefined;
+}
+
 export function findVsce(sourceDir?: string): string | undefined {
   const script = (base: string) => path.join(base, 'node_modules', '@vscode', 'vsce', 'vsce');
   const candidates = [
@@ -364,6 +378,64 @@ export async function vscodeStatus(): Promise<VscodeStatus> {
 
 /* ---------------- build, install, open ---------------- */
 
+/**
+ * The forks take the shared debug-tracker-vscode library as a local `file:../debug-tracker-vscode/lib` dependency
+ * (webpack bundles it). vsce's dependency listing follows that link out of the extension folder and refuses the
+ * package ("invalid relative path: extension/../debug-tracker-vscode/lib/..."), and a copy in its place makes
+ * `npm list` fail instead (the lock file expects a link). Every fork's .vscodeignore drops node_modules anyway, so
+ * the library never belongs in the .vsix: for the packaging only, each `file:` dependency is built when its main
+ * file is missing, taken out of package.json and its node_modules entry set aside. The returned function puts both
+ * back; the .vsix content is the same as without the dependency entry.
+ */
+async function setLocalDependenciesAside(source: SourceInfo, extId: string, log: Log): Promise<(() => Promise<void>) | undefined> {
+  const pkgPath = path.join(source.dir, 'package.json');
+  const pkgText = await fs.readFile(pkgPath, 'utf8');
+  const pkg = JSON.parse(pkgText) as { dependencies?: Record<string, string> };
+  const local = Object.entries(pkg.dependencies ?? {}).filter(([, spec]) => spec.startsWith('file:'));
+  if (!local.length) return async () => {};
+  for (const [name, spec] of local) {
+    const target = path.resolve(source.dir, spec.slice('file:'.length));
+    const targetPkg = readJson<{ main?: string }>(path.join(target, 'package.json'));
+    if (!targetPkg) {
+      log(`${extId}: local dependency ${name} (${spec}) not found`);
+      return undefined;
+    }
+    if (targetPkg.main && !existsSync(path.join(target, targetPkg.main))) {
+      log(`${extId}: building the local dependency ${name} in ${target}`);
+      const sibling = path.dirname(target);      // debug-tracker-vscode/lib is built from ../src (see lib/build.sh)
+      if (existsSync(path.join(sibling, 'src'))) {
+        await fs.rm(path.join(target, 'src'), { recursive: true, force: true });
+        await fs.cp(path.join(sibling, 'src'), path.join(target, 'src'), { recursive: true });
+      }
+      const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+      for (const step of [['install', '--no-audit', '--no-fund'], ['run', 'compile']]) {
+        const result = await run(npm, step, { cwd: target, timeoutMs: 15 * 60000, log: line => log(`  ${line}`) });
+        if (result.code !== 0) {
+          log(`${extId}: npm ${step.join(' ')} in ${target} failed (exit ${result.code})`);
+          return undefined;
+        }
+      }
+    }
+  }
+  const aside: Array<[string, string]> = [];
+  for (const [name] of local) {
+    const entry = path.join(source.dir, 'node_modules', ...name.split('/'));
+    const parked = path.join(source.dir, 'node_modules', `.${name.replace(/\//g, '+')}.packaging-aside`);
+    await fs.rm(parked, { recursive: true, force: true });
+    try { await fs.rename(entry, parked); aside.push([parked, entry]); } catch { /* not installed: nothing to park */ }
+    delete pkg.dependencies![name];
+  }
+  // The compile step already ran with the dependency in place (see buildOne); vsce must not run it without it.
+  const scripts = (pkg as { scripts?: Record<string, string> }).scripts;
+  if (scripts) delete scripts['vscode:prepublish'];
+  await fs.writeFile(pkgPath, `${JSON.stringify(pkg, null, 4)}\n`, 'utf8');
+  log(`${extId}: packaging without the local dependencies ${local.map(([n]) => n).join(', ')} (bundled by webpack)`);
+  return async () => {
+    await fs.writeFile(pkgPath, pkgText, 'utf8');
+    for (const [parked, entry] of aside) await fs.rename(parked, entry).catch(() => {});
+  };
+}
+
 async function buildOne(ext: ExtensionStatus, log: Log): Promise<string | undefined> {
   const forkExt = FORK_EXTENSIONS.find(f => f.folder === ext.folder)!;
   const source = sourceInfo(forkExt);
@@ -374,17 +446,48 @@ async function buildOne(ext: ExtensionStatus, log: Log): Promise<string | undefi
     return undefined;
   }
   await fs.mkdir(path.dirname(plan.out), { recursive: true });
+  const offlineEnv: NodeJS.ProcessEnv = { ...process.env, npm_config_offline: 'true', YARN_ENABLE_NETWORK: '0', npm_config_audit: 'false', npm_config_fund: 'false' };
+  const yarnBin = findYarn();
+  if (yarnBin) offlineEnv.PATH = `${path.dirname(yarnBin)}${path.delimiter}${offlineEnv.PATH ?? ''}`;
+  // cortex-debug's webpack.config.js runs `git status`; on a drive owned by another user (NTFS, a mount) git
+  // refuses the repository as "dubious ownership". Trust this source folder for the build only, via git's env.
+  const gitConfigCount = Number(offlineEnv.GIT_CONFIG_COUNT ?? '0') || 0;
+  offlineEnv.GIT_CONFIG_COUNT = String(gitConfigCount + 1);
+  offlineEnv[`GIT_CONFIG_KEY_${gitConfigCount}`] = 'safe.directory';
+  offlineEnv[`GIT_CONFIG_VALUE_${gitConfigCount}`] = source.dir;
+  const prepublish = readJson<{ scripts?: Record<string, string> }>(path.join(source.dir, 'package.json'))?.scripts?.['vscode:prepublish'];
+  if (prepublish) {
+    log(`${ext.id}: running its vscode:prepublish (${prepublish})`);
+    const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+    const pre = await run(npm, ['run', 'vscode:prepublish'], { cwd: source.dir, env: offlineEnv, timeoutMs: 20 * 60000, log: line => log(`  ${line}`) });
+    if (pre.code !== 0) {
+      log(`${ext.id}: vscode:prepublish failed (exit ${pre.code})`);
+      return undefined;
+    }
+  }
+  const restore = await setLocalDependenciesAside(source, ext.id, log);
+  if (!restore) {
+    log(`${ext.id}: build failed (local dependency)`);
+    return undefined;
+  }
   log(`${ext.id}: building ${source.version} (${source.commit?.slice(0, 7) ?? 'no commit'}) with ${plan.vsce}`);
-  const vsceArgs = ['package', '--out', plan.out, ...(source.usesYarn ? ['--yarn'] : [])];
+  // vsce --yarn lists dependencies with `yarn list`; without yarn on PATH, npm reads yarn's node_modules as well.
+  const useYarn = source.usesYarn && Boolean(yarnBin);
+  const vsceArgs = ['package', '--out', plan.out, ...(useYarn ? ['--yarn'] : [])];
   // The vsce bin is a Node script (also when reached through a PATH symlink); .cmd/.exe wrappers run as they are.
   const isScript = !/\.(cmd|exe)$/i.test(plan.vsce);
-  const result = await run(isScript ? process.execPath : plan.vsce, isScript ? [plan.vsce, ...vsceArgs] : vsceArgs, {
-    cwd: source.dir,
-    // No downloads: npm/yarn steps run by vsce (vscode:prepublish, dependency listing) stay offline.
-    env: { ...process.env, npm_config_offline: 'true', YARN_ENABLE_NETWORK: '0', npm_config_audit: 'false', npm_config_fund: 'false' },
-    timeoutMs: 15 * 60000,
-    log: line => log(`  ${line}`)
-  });
+  let result: { code: number | null; output: string };
+  try {
+    result = await run(isScript ? process.execPath : plan.vsce, isScript ? [plan.vsce, ...vsceArgs] : vsceArgs, {
+      cwd: source.dir,
+      // No downloads: npm/yarn steps run by vsce (vscode:prepublish, dependency listing) stay offline.
+      env: offlineEnv,
+      timeoutMs: 15 * 60000,
+      log: line => log(`  ${line}`)
+    });
+  } finally {
+    await restore();
+  }
   if (result.code !== 0 || !existsSync(plan.out)) {
     log(`${ext.id}: build failed (exit ${result.code})`);
     return undefined;
