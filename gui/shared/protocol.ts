@@ -58,6 +58,9 @@ export interface BridgeStatus {
 export type ProjectKind = 'mplabx' | 'ccs' | 'stm32';
 export type ProjectImportResult = MplabxImportResult | CcsImportResult | Stm32ImportResult;
 export type VscodeGeneratePayload = VscodeGenerateRequest | CcsGenerateRequest | Stm32GenerateRequest;
+export type ProjectKind = 'mplabx' | 'ccs';
+export type ProjectImportResult = MplabxImportResult | CcsImportResult;
+export type VscodeGeneratePayload = VscodeGenerateRequest | CcsGenerateRequest;
 export type VscodeSetupPayload = VscodeSetupReport | CcsSetupReport;
 
 /** What a Browse button asks the bridge for: one folder of the machine OpenOCD runs on. */
@@ -102,6 +105,10 @@ export type ClientMessage =
   | { type: 'vscodeInstall'; id: string; jobId: string; build?: boolean }
   /** Check, install when needed and allowed, then open `code <root>`. */
   | { type: 'openVscode'; id: string; jobId: string; root: string; autoInstall?: boolean };
+  | { type: 'readFile'; id: string; path: string }
+  | { type: 'listDir'; id: string; request: DirListingRequest }
+  | { type: 'importProject'; id: string; kind: ProjectKind; root: string }
+  | { type: 'generateVscode'; id: string; kind: ProjectKind; request: VscodeGeneratePayload };
 
 export type ServerMessage =
   | { type: 'status'; status: BridgeStatus }

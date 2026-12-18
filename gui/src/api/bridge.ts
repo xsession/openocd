@@ -1,4 +1,4 @@
-import type { BridgeStatus, ClientMessage, ConfigCatalog, DetectedAdapter, ServerMessage } from '../../shared/protocol';
+import type { BridgeStatus, ClientMessage, ConfigCatalog, DetectedAdapter, DirListing, DirListingRequest, ProjectImportResult, ProjectKind, ServerMessage, VscodeGeneratePayload, VscodeSetupPayload } from '../../shared/protocol';
 
 type Listener = (payload: unknown) => void;
 
@@ -196,6 +196,34 @@ export class OpenOcdBridge {
     );
     if (response.content === undefined) throw new Error(response.error ?? 'File read failed');
     return response.content;
+  }
+
+  /** One folder of the machine the bridge runs on, for the Browse buttons beside path fields. */
+  async listDir(request: DirListingRequest, timeoutMs = 10000): Promise<DirListing> {
+    const response = await this.request<Extract<ServerMessage, { type: 'listing' }>>(
+      { type: 'listDir', id: this.id(), request },
+      timeoutMs
+    );
+    if (!response.listing) throw new Error(response.error ?? 'Folder listing failed');
+    return response.listing;
+  }
+
+  async importProject(kind: ProjectKind, root: string, timeoutMs = 60000): Promise<ProjectImportResult> {
+    const response = await this.request<Extract<ServerMessage, { type: 'projectImport' }>>(
+      { type: 'importProject', id: this.id(), kind, root },
+      timeoutMs
+    );
+    if (!response.result) throw new Error(response.error ?? 'Project import failed');
+    return response.result;
+  }
+
+  async generateVscodeSetup(kind: ProjectKind, request: VscodeGeneratePayload, timeoutMs = 60000): Promise<VscodeSetupPayload> {
+    const response = await this.request<Extract<ServerMessage, { type: 'vscodeSetup' }>>(
+      { type: 'generateVscode', id: this.id(), kind, request },
+      timeoutMs
+    );
+    if (!response.report) throw new Error(response.error ?? 'VS Code setup generation failed');
+    return response.report;
   }
 
   launch(executable: string, args: string[], cwd?: string, restart = false): void {

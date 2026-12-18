@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useOpenOcd } from '../state/OpenOcdContext';
 import { tclQuote } from '../utils/tcl';
+import { PathInput } from './PathInput';
 import { Card, Field, OutputPanel } from './common';
 
 const rtosTypes = ['auto', 'FreeRTOS', 'Zephyr', 'ThreadX', 'embKernel', 'eCos', 'Linux', 'Chromium-EC', 'RIOT', 'uCOS-III', 'nuttx', 'mqx', 'rtkernel', 'chibios', 'hwthread'];
@@ -35,7 +36,7 @@ export function AdvancedPage() {
             <Field label="Offset"><input value={nandOffset} onChange={event => setNandOffset(event.target.value)} /></Field>
             <Field label="Length"><input value={nandLength} onChange={event => setNandLength(event.target.value)} /></Field>
           </div>
-          <Field label="Image file"><input value={nandFile} onChange={event => setNandFile(event.target.value)} /></Field>
+          <Field label="Image file"><PathInput value={nandFile} onChange={setNandFile} /></Field>
           <Field label="OOB mode">
             <select value={oobMode} onChange={event => setOobMode(event.target.value)}>
               <option value="oob_softecc">oob_softecc</option>
@@ -78,7 +79,7 @@ export function AdvancedPage() {
         <Card title="PLD configuration" subtitle="Program configurable logic through OpenOCD PLD drivers">
           <div className="form-grid">
             <Field label="PLD device"><input value={pldName} onChange={event => setPldName(event.target.value)} /></Field>
-            <Field label="Bitstream file"><input value={pldFile} onChange={event => setPldFile(event.target.value)} /></Field>
+            <Field label="Bitstream file"><PathInput value={pldFile} onChange={setPldFile} extensions={['.bit', '.bin', '.jed', '.svf']} /></Field>
           </div>
           <div className="button-row">
             <button disabled={!status.connected} onClick={() => void run('pld devices')}>List PLDs</button>
@@ -88,8 +89,8 @@ export function AdvancedPage() {
 
         <Card title="SVF and XSVF playback" subtitle="Boundary-scan programming and test vector execution">
           <div className="form-grid">
-            <Field label="SVF file"><input value={svfFile} onChange={event => setSvfFile(event.target.value)} /></Field>
-            <Field label="XSVF file"><input value={xsvfFile} onChange={event => setXsvfFile(event.target.value)} /></Field>
+            <Field label="SVF file"><PathInput value={svfFile} onChange={setSvfFile} extensions={['.svf']} /></Field>
+            <Field label="XSVF file"><PathInput value={xsvfFile} onChange={setXsvfFile} extensions={['.xsvf']} /></Field>
           </div>
           <Field label="XSVF tap"><input value={xsvfTap} onChange={event => setXsvfTap(event.target.value)} /></Field>
           <div className="button-row">

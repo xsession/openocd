@@ -5,7 +5,10 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { listDirectory } from './fileBrowser';
 import type { BridgeStatus, ClientMessage, ConfigCatalog, ConfigItem, ServerMessage } from '../shared/protocol';
+import type { CcsGenerateRequest } from '../shared/ccsSetup';
+import type { VscodeGenerateRequest } from '../shared/vscodeSetup';
 import { scanConnectedAdapters } from './adapters';
 import { generateVscodeSetup, importMplabxProject, resolveOpenOcd } from './mplabx';
 import { generateCcsVscodeSetup, importCcsProject } from './ccs';
@@ -226,24 +229,31 @@ function streamProcessOutput(spawned: ChildProcessWithoutNullStreams): void {
   });
 }
 
-function launchProcess(executableInput: string, args: string[], cwdInput?: string, restart = false): void {
+// The bare default executable name resolves to $OPENOCD_BIN, the prebuilt binary in the repository's artifacts,
+// then the path - in that order, cached for the server's lifetime.
+let detectedOpenOcd: string | undefined;
+async function defaultOpenOcd(): Promise<string> {
+  if (!detectedOpenOcd) detectedOpenOcd = await resolveOpenOcd().catch(() => 'openocd');
+  return detectedOpenOcd;
+}
+
+async function launchProcess(executableInput: string, args: string[], cwdInput?: string, restart = false): Promise<void> {
   if (child && !child.killed) {
     if (!restart) throw new Error('An OpenOCD process is already running');
     const previous = child;
     broadcast({ type: 'serverEvent', event: 'process-restart', data: `stopping pid ${previous.pid ?? 'unknown'}` });
     previous.once('exit', () => {
-      try {
-        launchProcess(executableInput, args, cwdInput, false);
-      } catch (error) {
+      launchProcess(executableInput, args, cwdInput, false).catch(error => {
         broadcast({ type: 'error', message: error instanceof Error ? error.message : String(error) });
-      }
+      });
     });
     stopChild(false, previous);
     setTimeout(() => stopChild(true, previous), 1200).unref();
     return;
   }
 
-  const executable = executableInput.trim().replace(/^['"]|['"]$/g, '') || 'openocd';
+  const input = executableInput.trim().replace(/^['"]|['"]$/g, '');
+  const executable = !input || /^openocd(\.exe)?$/i.test(input) ? await defaultOpenOcd() : input;
   const cwd = cwdInput ? path.resolve(repositoryRoot, cwdInput) : repositoryRoot;
   const commandLine = [executable, ...args].join(' ');
   const spawned = spawn(executable, args, {
@@ -339,7 +349,7 @@ async function handleMessage(ws: WebSocket, raw: string): Promise<void> {
         await handleCommand(ws, message.id, message.command);
         break;
       case 'launch':
-        launchProcess(message.executable, message.args, message.cwd, Boolean(message.restart));
+        await launchProcess(message.executable, message.args, message.cwd, Boolean(message.restart));
         break;
       case 'stopProcess': {
         const current = child;
@@ -382,6 +392,7 @@ async function handleMessage(ws: WebSocket, raw: string): Promise<void> {
             : message.kind === 'stm32'
               ? await importStm32Project(message.root)
               : await importMplabxProject(message.root);
+            : await importMplabxProject(message.root);
           send(ws, { type: 'projectImport', id: message.id, kind: message.kind, result });
         } catch (error) {
           send(ws, { type: 'projectImport', id: message.id, kind: message.kind, error: error instanceof Error ? error.message : String(error) });
@@ -395,6 +406,7 @@ async function handleMessage(ws: WebSocket, raw: string): Promise<void> {
             : message.kind === 'stm32'
               ? await generateStm32VscodeSetup(message.request as Stm32GenerateRequest)
               : await generateVscodeSetup(message.request as VscodeGenerateRequest);
+            : await generateVscodeSetup(message.request as VscodeGenerateRequest);
           send(ws, { type: 'vscodeSetup', id: message.id, report });
         } catch (error) {
           send(ws, { type: 'vscodeSetup', id: message.id, error: error instanceof Error ? error.message : String(error) });

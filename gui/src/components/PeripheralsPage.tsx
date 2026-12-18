@@ -1,6 +1,7 @@
 import { useMemo, useState, type ChangeEvent } from 'react';
 import { useOpenOcd } from '../state/OpenOcdContext';
 import { formatHex, parseSvd, type SvdDevice, type SvdRegister } from '../utils/svd';
+import { PathInput } from './PathInput';
 import { Card, EmptyState, Field, OutputPanel } from './common';
 
 function fieldValue(rawValue: bigint, offset: number, width: number): bigint {
@@ -72,7 +73,7 @@ export function PeripheralsPage() {
   return (
     <div className="peripheral-layout">
       <Card title="SVD source" subtitle="Load CMSIS-SVD files from disk or through the local bridge">
-        <Field label="SVD file path"><input value={path} onChange={event => setPath(event.target.value)} placeholder="E:\vendor\device.svd or /path/device.svd" /></Field>
+        <Field label="SVD file path"><PathInput value={path} onChange={setPath} extensions={['.svd', '.xml']} placeholder="E:\vendor\device.svd or /path/device.svd" /></Field>
         <div className="button-row">
           <button className="primary" onClick={() => void loadPath()} disabled={!path.trim()}>Load path</button>
           <label className="file-button">Choose file<input type="file" accept=".svd,.xml" onChange={loadBrowserFile} /></label>
