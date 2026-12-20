@@ -20,6 +20,7 @@
     "start": "tsx server/index.ts",
     "mplabx": "tsx server/mplabxCli.ts",
     "ccs": "tsx server/ccsCli.ts",
+    "build-project": "tsx server/buildCli.ts",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts"
   },

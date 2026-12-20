@@ -11,8 +11,10 @@ import { intelHexRegions, type RenodeProfile, type RenodeSessionSpec } from '../
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // gui/server -> gui -> openocd -> externals -> embeddyn
-const repositoryRoot = path.resolve(__dirname, '..', '..');
-const embeddynRoot = path.resolve(repositoryRoot, '..', '..');
+// the OpenOCD checkout and the embeddyn tree around it: from the Lab's environment when it starts the GUI
+// (a built or bundled GUI is not inside either), else gui/server -> gui -> openocd -> externals -> embeddyn
+const repositoryRoot = process.env.OPENOCD_GUI_REPO_ROOT ? path.resolve(process.env.OPENOCD_GUI_REPO_ROOT) : path.resolve(__dirname, '..', '..');
+const embeddynRoot = process.env.EMBEDDYN_ROOT ? path.resolve(process.env.EMBEDDYN_ROOT) : path.resolve(repositoryRoot, '..', '..');
 
 export interface RenodeResolution {
   /** Absolute path of the headless renode executable. */
@@ -136,6 +138,9 @@ export interface RenodeTargetInput {
   elfAbs?: string;
   /** '${workspaceFolder}/…' or absolute expression for the launch config. */
   elfRel?: string;
+  /** What GDB reads instead of elfRel (C2000: ELF converted from the COFF .out), and the task that writes it. */
+  debugElfRel?: string;
+  preLaunchTask?: string;
   /** Absolute Intel HEX image — required by phantom-lane profiles (dsPIC). */
   hexAbs?: string;
   gdbBinDir?: string;
@@ -214,6 +219,8 @@ export async function prepareRenodeSpecs(
       platformPath,
       elfAbs: input.elfAbs,
       elfRel: input.elfRel,
+      debugElfRel: input.debugElfRel,
+      preLaunchTask: input.preLaunchTask,
       hexAbs: input.hexAbs,
       gdbPort: input.gdbPort ?? nextPort++,
       machineName: input.slug,

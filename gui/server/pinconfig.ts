@@ -11,8 +11,11 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { promises as fs, existsSync } from 'node:fs';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { scanSystem, type SystemSettings } from '../shared/systemSettings';
+import { ccsConfigNames, expandCcsPath, parseCcsBuildSettings, parseCcsProjectFile } from '../shared/ccsBuild';
 import {
   buildPinConfigProject,
   matchBoard,
@@ -22,12 +25,15 @@ import {
   scanSyscfg,
   type PcBoard,
   type PcCatalogEntry,
+  type DatasheetFetch,
   type PinConfigReport,
   type PinConfigRequest,
   type PinScan,
   type SourceFile
 } from '../shared/pinconfig';
 import { repositoryRoot } from './mplabx';
+import { stateFile } from './state';
+import { stm32Line } from '../shared/stm32';
 
 const serverDir = path.dirname(fileURLToPath(import.meta.url));
 const bridgeScript = path.join(serverDir, 'pinconfig_bridge.py');
@@ -55,10 +61,24 @@ export function pinConfiguratorPython(home: string | undefined): string {
   return process.platform === 'win32' ? 'python' : 'python3';
 }
 
+/**
+ * Boards generated here from data sheets (bridge `fetch`): a folder of their own, loaded on top of pin_configurator's
+ * catalog, so its checkout is never written to. OPENOCD_GUI_PIN_BOARDS, else pin-boards beside the state file.
+ */
+export function userBoardsDir(): string {
+  return process.env.OPENOCD_GUI_PIN_BOARDS ? path.resolve(process.env.OPENOCD_GUI_PIN_BOARDS) : path.join(path.dirname(stateFile()), 'pin-boards');
+}
+
+/** Environment for pin_configurator: the generated boards once there are any. */
+function pinConfiguratorEnv(): NodeJS.ProcessEnv {
+  const dir = userBoardsDir();
+  return existsSync(path.join(dir, '__init__.py')) ? { ...process.env, PIN_CONFIGURATOR_BOARDS_DIR: dir } : process.env;
+}
+
 function runBridge(home: string, args: string[], timeoutMs = 60000): Promise<unknown> {
   const python = pinConfiguratorPython(home);
   return new Promise((resolve, reject) => {
-    execFile(python, [bridgeScript, home, ...args], { maxBuffer: 64 * 1024 * 1024, timeout: timeoutMs, windowsHide: true }, (error, stdout, stderr) => {
+    execFile(python, [bridgeScript, home, ...args], { maxBuffer: 64 * 1024 * 1024, timeout: timeoutMs, windowsHide: true, env: pinConfiguratorEnv() }, (error, stdout, stderr) => {
       if (error) {
         reject(new Error(`pin_configurator (${python}) failed: ${(stderr || stdout || error.message).toString().trim().split('\n').slice(-3).join(' ')}`));
         return;
@@ -68,10 +88,37 @@ function runBridge(home: string, args: string[], timeoutMs = 60000): Promise<unk
   });
 }
 
-let catalogCache: { home: string; entries: PcCatalogEntry[] } | undefined;
+let catalogCache: { home: string; stamp: string; entries: PcCatalogEntry[] } | undefined;
 export async function pinConfiguratorCatalog(home: string): Promise<PcCatalogEntry[]> {
-  if (catalogCache?.home !== home) catalogCache = { home, entries: await runBridge(home, ['catalog']) as PcCatalogEntry[] };
+  // the user boards folder can change behind our back (a board made elsewhere, or deleted): its index stamps the cache
+  const stamp = await fs.stat(path.join(userBoardsDir(), '__init__.py')).then(s => `${s.mtimeMs}:${s.size}`, () => '');
+  if (catalogCache?.home !== home || catalogCache.stamp !== stamp) {
+    catalogCache = { home, stamp, entries: await runBridge(home, ['catalog']) as PcCatalogEntry[] };
+  }
   return catalogCache.entries;
+}
+
+/** Download (or take) the part's data sheet, parse it with pin_configurator and generate its boards. */
+/** `soc` is the chip name the boards get (what matchBoard compares), when it differs from the part downloaded. */
+export async function fetchDatasheetBoards(home: string, part: string, pdf?: string, soc?: string): Promise<DatasheetFetch> {
+  const args = ['fetch', part, userBoardsDir(), ...(pdf ? ['--pdf', pdf] : []), ...(soc && soc !== part ? ['--soc', soc] : [])];
+  const result = await runBridge(home, args, 15 * 60000) as DatasheetFetch;
+  catalogCache = undefined;
+  return result;
+}
+
+/** MPLAB X files from pin assignments, by pin_configurator's own generator (src/mplab_codegen.py). */
+export async function mplabFromAssignments(home: string, assignments: unknown[], part: string, name: string, scope: 'init' | 'project'): Promise<{ files: Record<string, string>; warnings: string[]; sdk: string }> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'pinexport-'));
+  try {
+    const file = path.join(dir, 'assignments.json');
+    await fs.writeFile(file, JSON.stringify(assignments));
+    const result = await runBridge(home, ['mplab', file, part, name, scope], 120000) as { files?: Record<string, string>; warnings?: string[]; sdk?: string; error?: string };
+    if (result.error || !result.files) throw new Error(result.error ?? 'pin_configurator wrote no MPLAB files');
+    return { files: result.files, warnings: result.warnings ?? [], sdk: result.sdk ?? '' };
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
 }
 
 export async function pinConfiguratorBoard(home: string, boardId: string): Promise<PcBoard> {
@@ -128,6 +175,110 @@ async function mplabxSources(projectDir: string): Promise<SourceFile[]> {
 }
 
 export async function scanProjectPins(request: PinConfigRequest): Promise<PinScan> {
+  const scan = await scanPinsOnly(request);
+  const dir = path.resolve(request.projectDir);
+  try {
+    scan.system = await scanProjectSystem(request.kind, dir, scan.device ?? request.device, scan.format === 'syscfg');
+  } catch (error) {
+    scan.notes.push(`system settings not read: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  return scan;
+}
+
+/** Linker files (.ld/.gld/.cmd with a MEMORY block) of a project; MPLAB X adds the ones configurations.xml lists outside the .X. */
+async function linkerFiles(kind: PinConfigRequest['kind'], dir: string): Promise<SourceFile[]> {
+  const isLinker = kind === 'stm32' ? /\.(ld|lds)$/i : kind === 'mplabx' ? /\.gld$/i : /\.cmd$/i;
+  const files = await collect(dir, name => isLinker.test(name), 4);
+  if (kind === 'mplabx') {
+    const conf = await fs.readFile(path.join(dir, 'nbproject', 'configurations.xml'), 'utf8').catch(() => '');
+    for (const m of conf.matchAll(/<itemPath>([^<]+\.gld)<\/itemPath>/gi)) {
+      const rel = path.relative(dir, path.resolve(dir, m[1].replace(/\\/g, '/'))).split(path.sep).join('/');
+      if (files.some(f => f.path === rel)) continue;
+      const text = await fs.readFile(path.join(dir, rel), 'utf8').catch(() => undefined);
+      if (text !== undefined) files.push({ path: rel, text });
+    }
+  }
+  return files.filter(f => /\bMEMORY\s*\{/i.test(f.text));
+}
+
+/**
+ * The files a CCS project builds from that live outside its folder: linked resources of .project (C2000Ware
+ * examples link common/source/*.c and the .cmd files) and the headers its sources include through the
+ * configuration's include paths (DSP28_PLLCR, CPU_RATE are in F2806x_Examples.h). Paths are relative to `dir`.
+ */
+async function ccsOutsideFiles(dir: string, local: SourceFile[]): Promise<{ sources: SourceFile[]; linkers: SourceFile[] }> {
+  const projectText = await fs.readFile(path.join(dir, '.project'), 'utf8').catch(() => '');
+  const cproject = await fs.readFile(path.join(dir, '.cproject'), 'utf8').catch(() => '');
+  const { links, variables } = parseCcsProjectFile(projectText);
+  const rel = (full: string) => path.relative(dir, full).split(path.sep).join('/');
+  const read = async (full: string) => fs.readFile(full, 'utf8').catch(() => undefined);
+  const sources: SourceFile[] = [];
+  const linkers: SourceFile[] = [];
+  for (const link of links) {
+    if (link.folder) continue;
+    const full = expandCcsPath(link.location, dir, variables);
+    if (!path.isAbsolute(full)) continue;           // a variable this machine does not define
+    const text = /\.(c|h|cmd)$/i.test(full) ? await read(full) : undefined;
+    if (text === undefined) continue;
+    (/\.cmd$/i.test(full) ? linkers : sources).push({ path: rel(full), text });
+  }
+  const config = ccsConfigNames(cproject)[0];
+  const settings = config ? parseCcsBuildSettings(cproject, config) : undefined;
+  const includeDirs = (settings?.options ?? [])
+    .filter(o => o.tool === 'compiler' && o.key === 'INCLUDE_PATH')
+    .flatMap(o => o.list)
+    .map(p => expandCcsPath(p, dir, variables))
+    .filter(p => path.isAbsolute(p));
+  const seen = new Set([...local, ...sources].map(f => f.path));
+  let frontier = [...local, ...sources].filter(f => /\.(c|h)$/i.test(f.path));
+  for (let depth = 0; depth < 2 && frontier.length; depth++) {
+    const next: SourceFile[] = [];
+    for (const file of frontier) {
+      for (const m of file.text.matchAll(/^\s*#\s*include\s+"([^"]+\.h)"/gm)) {
+        for (const base of [path.dirname(path.resolve(dir, file.path)), ...includeDirs]) {
+          const full = path.resolve(base, m[1]);
+          const key = rel(full);
+          if (seen.has(key)) break;
+          const text = await read(full);
+          if (text === undefined) continue;
+          seen.add(key);
+          const header = { path: key, text };
+          sources.push(header);
+          next.push(header);
+          break;
+        }
+      }
+    }
+    frontier = next;
+  }
+  return { sources, linkers: linkers.filter(f => /\bMEMORY\s*\{/i.test(f.text)) };
+}
+
+/** Clock, watchdog, configuration bits and memory layout of the project (paths relative to `dir`). */
+export async function scanProjectSystem(kind: PinConfigRequest['kind'], dir: string, device: string | undefined, syscfg: boolean): Promise<SystemSettings> {
+  const linkers = await linkerFiles(kind, dir);
+  if (kind === 'stm32') {
+    let iocs = await collect(dir, name => name.toLowerCase().endsWith('.ioc'), 0);
+    if (!iocs.length) iocs = (await collect(path.dirname(dir), name => name.toLowerCase().endsWith('.ioc'), 0)).map(f => ({ ...f, path: `../${f.path}` }));
+    // C sources only for the RAM functions (the clock lives in the .ioc); vendor drivers are skipped
+    const sources = await collect(dir, (name, rel) => /\.c$/i.test(name) && !/(^|\/)(Drivers|Middlewares)\//.test(rel), 5);
+    return scanSystem('stm32', { device, ioc: iocs[0], linkers, sources });
+  }
+  const sources = kind === 'mplabx' ? await mplabxSources(dir) : await collect(dir, name => /\.(c|h)$/i.test(name), 5);
+  if (kind === 'ccs') {
+    const outside = await ccsOutsideFiles(dir, sources);
+    sources.push(...outside.sources);
+    for (const l of outside.linkers) if (!linkers.some(x => x.path === l.path)) linkers.push(l);
+  }
+  const settings = scanSystem(kind, { device, sources, linkers, syscfg });
+  const shared = new Set(settings.items.filter(i => i.source.file.startsWith('../') && i.source.kind !== 'ioc' && !i.readOnly).map(i => i.source.file));
+  if (shared.size) {
+    settings.notes.push(`${shared.size} file(s) with settings are outside the project folder (${[...shared].map(f => path.basename(f)).join(', ')}): other projects that link them change too when they are written back`);
+  }
+  return settings;
+}
+
+async function scanPinsOnly(request: PinConfigRequest): Promise<PinScan> {
   const dir = path.resolve(request.projectDir);
   if (request.kind === 'stm32') {
     let iocs = await collect(dir, name => name.toLowerCase().endsWith('.ioc'), 0);
@@ -194,6 +345,29 @@ export async function makePinConfigProject(request: PinConfigRequest): Promise<P
   report.match = chosen
     ? { boardId: chosen.id, entry: chosen, candidates: [chosen], message: `board ${chosen.id} chosen by hand` }
     : matchBoard(scan, catalog);
+  // Not in pin_configurator at all: its data sheet becomes the board (pin_configurator's own fetcher and parser).
+  if (!report.match.boardId && !report.match.candidates.length && scan.device && request.fetchDatasheet !== false) {
+    try {
+      // ST: the data sheet is found by the ordering code, the boards are matched by the line (STM32G071)
+      const soc = scan.vendor === 'st' ? stm32Line(scan.device) : undefined;
+      report.datasheet = await fetchDatasheetBoards(home, scan.device, request.datasheetPdf, soc);
+    } catch (error) {
+      let text = error instanceof Error ? error.message : String(error);
+      if (/No module named/.test(text)) {
+        text += ` — this Python lacks pin_configurator's modules: set PIN_CONFIGURATOR_PYTHON to one that has them (pip install -r ${path.join(home, 'requirements.txt')})`;
+      }
+      report.datasheet = { part: scan.device, error: text };
+    }
+    const fetched = report.datasheet;
+    if (fetched.error) {
+      report.notes.push(`data sheet: ${fetched.error}`);
+    } else {
+      report.notes.push(`data sheet ${fetched.pdf}: ${fetched.parsed?.packages.map(p => `${p.name} (${p.pins} pins)`).join(', ')}; boards ${fetched.boards?.map(b => b.id).join(', ')} in ${fetched.folder}`);
+      catalog = await pinConfiguratorCatalog(home);
+      report.match = matchBoard(scan, catalog);
+      if (report.match.boardId) report.match.message += ' (made from the data sheet)';
+    }
+  }
   if (!pins.length) {
     report.notes.push('no pin setup found in this project');
     return report;
@@ -239,7 +413,7 @@ export async function startPinConfigurator(): Promise<{ url: string; started: bo
   if (!home) throw new Error('pin_configurator not found: set PIN_CONFIGURATOR_HOME');
   const python = pinConfiguratorPython(home);
   const port = await freePort();
-  const child = spawn(python, ['run.py', '--host', '127.0.0.1', '--port', String(port)], { cwd: home, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  const child = spawn(python, ['run.py', '--host', '127.0.0.1', '--port', String(port)], { cwd: home, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: pinConfiguratorEnv() });
   const url = `http://127.0.0.1:${port}`;
   let output = '';
   child.stdout?.on('data', chunk => { output += String(chunk); });

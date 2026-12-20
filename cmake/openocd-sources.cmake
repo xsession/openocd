@@ -590,6 +590,11 @@ set(src_target_libtarget_la_SOURCES
     src/target/avr32_regs.h
     src/target/avrt.c
     src/target/avrt.h
+    src/target/avr8.c
+    src/target/avr8.h
+    src/target/avr8_devices.inc
+    src/target/avr8_edbg.c
+    src/target/avr8_updi.c
     src/target/breakpoints.c
     src/target/breakpoints.h
     src/target/c28x.c

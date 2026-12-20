@@ -69,6 +69,31 @@ test('Nordic and TI MSPM0 by their factory ID registers', () => {
   assert.deepEqual(mspm0.targets, ['ti/mspm0.cfg']);
 });
 
+test('TI MSPM0C behind ARM\'s ROM table: vendor from TARGETID, part from USERID and the flash size', () => {
+  // what an XDS110 reads from an MSPM0C1104 board: the AP0 ROM table says ARM (0x23b, part 0x4c1)
+  const ids = (flash: string) => identifyChip(parseIdentOutput([
+    'IDENT dpidr 0x6ba02477', 'IDENT targetid 0x3bba102f', 'IDENT cpuid 0x410cc601', 'IDENT designer 23b', 'IDENT part 4c1',
+    'IDENT vendor 017', 'IDENT mem:0x41C40004 0x3bba102f', 'IDENT mem:0x41C40008 0x807357b3', `IDENT mem:0x41C40018 ${flash}`
+  ].join('\n')), [...catalog, 'ti/mspm0c1103.cfg', 'ti/mspm0c1104.cfg']);
+  const c1104 = ids('0x00010010');
+  assert.equal(c1104.designer, 'Texas Instruments');
+  assert.match(c1104.device ?? '', /^TI MSPM0C1104 RUK .*16 KB flash, 1 KB SRAM/);
+  assert.deepEqual(c1104.targets, ['ti/mspm0c1104.cfg']);
+  const c1103 = ids('0x00010008');
+  assert.match(c1103.device ?? '', /^TI MSPM0C1103 /);
+  assert.deepEqual(c1103.targets, ['ti/mspm0c1103.cfg']);
+  // a value without TI's code is not taken for an MSPM0
+  const other = identifyChip(parseIdentOutput('IDENT cpuid 0x410cc601\nIDENT designer 017\nIDENT mem:0x41C40004 0x12345678'), catalog);
+  assert.equal(other.device, undefined);
+});
+
+test('the scan script reads TARGETID and takes the vendor from TARGETID when the ROM table is ARM\'s', () => {
+  const script = swdScript('cmsis-dap.cfg', 'MG350001');
+  assert.match(script, /chip\.dap dpreg 0x24/);
+  assert.match(script, /set vendor \$tdesigner/);
+  assert.match(script, /0x41C40004 0x41C40008 0x41C40018/);
+});
+
 test('JTAG chains are reported tap by tap', () => {
   const chip = identifyChip(parseIdentOutput('Info : JTAG tap: auto0.tap tap/device found: 0x4ba00477 (mfg: 0x23b (ARM Ltd), part: 0xba00, ver: 0x4)'), catalog);
   assert.equal(chip.ok, true);

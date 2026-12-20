@@ -17,6 +17,7 @@ import {
   type Stm32Project
 } from '../shared/stm32';
 import {
+  stm32DebugPreparation,
   stm32FlashTask,
   stm32LaunchConfigurations,
   stm32TargetConfigContent,
@@ -28,6 +29,9 @@ import {
 } from '../shared/stm32Setup';
 import { mergeLaunchJson, mergeTasksJson, type GeneratedFile, type VscodeFileReport } from '../shared/vscodeSetup';
 import { resolveGenericBinDir, resolveOpenOcd, resolveScriptRoot } from './mplabx';
+import { resolveBuildInvocation } from './buildInvocation';
+import { buildRenodeFileSet } from '../shared/renodeSetup';
+import { prepareRenodeSpecs, resolveRenode, type RenodeTargetInput } from './renode';
 
 const MAX_PROJECTS = 50;
 const SKIP_DIRS = new Set(['.git', 'node_modules', '.vs', '.metadata', '.settings', 'CMakeFiles', '.vscode', 'Drivers', 'Middlewares']);
@@ -252,6 +256,8 @@ export async function generateStm32VscodeSetup(request: Stm32GenerateRequest): P
   const launchConfigs: object[] = [];
   const tasks: object[] = [];
   const cfgDir = path.join(projectRoot, '.vscode', 'openocd');
+  const renodeInputs: RenodeTargetInput[] = [];
+  const buildInvocation = resolveBuildInvocation();
   for (const selection of selections) {
     let project: Stm32Project;
     try {
@@ -271,20 +277,30 @@ export async function generateStm32VscodeSetup(request: Stm32GenerateRequest): P
     const elfAbs = selection.elfPath || project.debugElf || expectedElf;
     const imageAbs = selection.imagePath || elfAbs;
     const elfRel = toExpr(projectRoot, elfAbs);
-    const spec: Stm32TargetSpec = { name: project.name, slug, device: project.device, targetPath, elfRel, imageRel: toExpr(projectRoot, imageAbs) };
+    const spec: Stm32TargetSpec = {
+      name: project.name, slug, device: project.device, targetPath, elfRel, imageRel: toExpr(projectRoot, imageAbs),
+      build: { name: project.name, kind: 'stm32', projectDir: project.dir, config: config?.name }
+    };
     const svdPath = await resolveSvd(request.svdDir, project.mapping.svdCandidates);
     if (!svdPath) warnings.push(`${project.name}: no SVD (${project.mapping.svdCandidates[0] ?? 'STM32xxx.svd'}); set STM32_SVD_DIR to ST's SVD folder for the peripheral view`);
     const options: Stm32SetupOptions = {
       openocdPath, scriptRoot, gdbBinDir, svdPath,
       stlinkSerial: request.stlinkSerial?.trim() || undefined,
-      liveWatch: request.liveWatch, gdbPort: request.gdbPort, speedKHz: request.speedKHz
+      liveWatch: request.liveWatch, gdbPort: request.gdbPort, speedKHz: request.speedKHz,
+      build: buildInvocation
     };
     const cfgPath = path.join(cfgDir, `${slug}-target.cfg`);
     files.set(cfgPath, { path: cfgPath, kind: 'openocd-cfg', content: stm32TargetConfigContent(spec, options) });
     launchConfigs.push(...stm32LaunchConfigurations(spec, options, cfgPath.split(path.sep).join('/')));
     tasks.push(stm32FlashTask(spec, options, cfgPath.split(path.sep).join('/')));
+    tasks.push(...stm32DebugPreparation(spec, options).tasks);
     const artifactsFound = existsSync(elfAbs);
     if (!artifactsFound) warnings.push(`${project.name}: ${path.relative(projectRoot, elfAbs) || elfAbs} is not built yet`);
+    renodeInputs.push({
+      name: project.name, slug, device: project.device, family: 'cortex-m',
+      elfAbs: artifactsFound ? elfAbs : undefined, elfRel,
+      gdbBinDir, gdbExeName: 'arm-none-eabi-gdb', svdPath: svdPath || undefined
+    });
     targets.push({
       name: project.name, device: project.device, family: 'arm', buildConfig: config?.name,
       interfacePath: 'interface/stlink.cfg', targetPath: targetPath || undefined,
@@ -293,6 +309,27 @@ export async function generateStm32VscodeSetup(request: Stm32GenerateRequest): P
   }
   if (!targets.length) return { files: [], warnings: [...warnings, 'no STM32 projects; nothing generated'], resolved, targets };
   if (!request.stlinkSerial) warnings.push('no ST-LINK serial set: OpenOCD takes the first ST-LINK; with several probes set STLINK_SERIAL (Settings field or env)');
+
+  // Optional embeddyn Renode sessions (no board needed): .resc + cortex-debug attach config + "Renode: …" task
+  const renodeBins: { path: string; bytes: Uint8Array }[] = [];
+  if (request.renode) {
+    const renode = await resolveRenode();
+    resolved.renodeExe = renode.exe;
+    const prepared = await prepareRenodeSpecs(renodeInputs, renode, (request.gdbPort ?? 3333) + 1);
+    warnings.push(...prepared.warnings);
+    if (prepared.matched > 0) {
+      const renodeSet = buildRenodeFileSet({
+        projectRoot,
+        specs: prepared.specs,
+        options: { renodeExe: renode.exe, renodeRoot: renode.root, repoRoot: renode.repoRoot }
+      });
+      warnings.push(...renodeSet.warnings);
+      for (const file of renodeSet.files) files.set(file.path, file);
+      launchConfigs.push(...renodeSet.launchConfigs);
+      tasks.push(...renodeSet.tasks);
+      renodeBins.push(...renodeSet.bins);
+    }
+  }
 
   const launchPath = path.join(projectRoot, '.vscode', 'launch.json');
   const tasksPath = path.join(projectRoot, '.vscode', 'tasks.json');
@@ -314,13 +351,24 @@ export async function generateStm32VscodeSetup(request: Stm32GenerateRequest): P
       try {
         await fs.mkdir(path.dirname(file.path), { recursive: true });
         await fs.writeFile(file.path, file.content, 'utf8');
-        entry.action = file.kind === 'openocd-cfg' ? 'written' : 'merged';
+        entry.action = file.kind === 'openocd-cfg' || file.kind === 'script' ? 'written' : 'merged';
       } catch (error) {
         entry.action = 'unchanged';
         warnings.push(`failed to write ${file.path}: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
     report.files.push(entry);
+  }
+  for (const bin of renodeBins) {
+    if (write) {
+      try {
+        await fs.mkdir(path.dirname(bin.path), { recursive: true });
+        await fs.writeFile(bin.path, bin.bytes);
+      } catch (error) {
+        warnings.push(`failed to write ${bin.path}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    report.files.push({ path: bin.path, kind: 'script', action: write ? 'written' : 'preview', bytes: bin.bytes.byteLength });
   }
   return report;
 }

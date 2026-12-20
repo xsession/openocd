@@ -360,6 +360,8 @@ const ARTIFACT_KIND: Array<[RegExp, string]> = [
 ];
 
 export function artifactKind(name: string): string | undefined {
+  // <image>.gdb.elf is the debugger's copy of a C2000 COFF image (ccsGdbElfTask), not a build output
+  if (/\.gdb\.elf$/i.test(name)) return undefined;
   for (const [re, kind] of ARTIFACT_KIND) if (re.test(name)) return kind;
   return undefined;
 }

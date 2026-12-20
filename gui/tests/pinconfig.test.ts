@@ -11,6 +11,7 @@ import { test } from 'node:test';
 import { parseIoc, stm32DeviceName, stm32Line, classifyStm32Device, parseCubeIdeCproject } from '../shared/stm32';
 import {
   buildPinConfigProject,
+  dropDisabledCode,
   matchBoard,
   samePackage,
   scanC2000Gpio,
@@ -192,6 +193,8 @@ void InitGpio(void) {
     GpioCtrlRegs.GPAPUD.bit.GPIO28 = 0;    // pull-up on
     GpioCtrlRegs.GPAMUX2.bit.GPIO29 = 1;   // SCITXDA
     GpioCtrlRegs.GPADIR.bit.GPIO31 = 1;    // LED
+    GpioCtrlRegs.GPAMUX1.bit.GPIO7 = 2;    // an earlier setup routine ...
+    GpioCtrlRegs.GPAMUX1.bit.GPIO7 = 3;    // ... and a later one: the last write wins (ECAP2)
     GPIO_setPinConfig(GPIO_34_GPIO34);
     GPIO_setDirectionMode(34, GPIO_DIR_MODE_OUT);
     GPIO_setPinConfig(DEVICE_GPIO_CFG_LED1);
@@ -324,6 +327,8 @@ test('the C2000 GPIO code scan: mux, direction, pull-up, driverlib, unresolved m
   assert.equal(by('GPIO28').mode, 'af');
   assert.equal(by('GPIO28').pull, 'up');
   assert.equal(by('GPIO28').signal, 'mux=1');
+  assert.equal(by('GPIO7').signal, 'mux=3');
+  assert.equal(by('GPIO7').mode, 'af');
   assert.equal(by('GPIO31').mode, 'gpio-out');
   assert.equal(by('GPIO34').mode, 'gpio-out');
   assert.ok(scan.notes.some(n => n.includes('DEVICE_GPIO_CFG_LED1')));
@@ -477,7 +482,7 @@ test('CCS SysConfig project (MSPM0G3507 LQFP-64) -> pin_configurator project; C2
     const c2000 = path.join(dir, 'c2000_app');
     mkdirSync(c2000);
     writeFileSync(path.join(c2000, 'gpio.c'), C2000_GPIO_C);
-    const none = await makePinConfigProject({ kind: 'ccs', projectDir: c2000, device: 'TMS320F28069', write: true });
+    const none = await makePinConfigProject({ kind: 'ccs', projectDir: c2000, device: 'TMS320F28069', write: true, fetchDatasheet: false });
     assert.equal(none.match.boardId, undefined);
     assert.equal(none.written, false);
     assert.ok(none.scan.pinCount >= 4);
@@ -514,4 +519,74 @@ test('STM32 import: .ioc + CubeIDE .cproject + startup/linker files, then the pi
     assert.equal(report.written, false);
     assert.equal(report.counts.exact, 5);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the C2000 scan reads only built and called code: #if variants and uncalled setup functions are left out', () => {
+  const code = `#define VARIANT_A 1
+#define VARIANT_B 0
+void setupA(void);
+void setupB(void);
+void spare(void);
+void
+main(void)
+{
+#if VARIANT_A
+    setupA();
+#endif
+#if VARIANT_B
+    setupB();
+#else
+    // nothing else
+#endif
+}
+void
+setupA(void)
+{
+    EALLOW;
+    GpioCtrlRegs.GPAMUX1.bit.GPIO12 = 1;
+    EDIS;
+}
+void setupB(void) {
+    GpioCtrlRegs.GPAMUX1.bit.GPIO12 = 3;
+    GpioCtrlRegs.GPAMUX1.bit.GPIO13 = 3;
+}
+void spare(void) { GpioCtrlRegs.GPAMUX1.bit.GPIO14 = 2; }
+`;
+  const scan = scanC2000Gpio([{ path: 'main.c', text: code }], 'TMS320F28069');
+  assert.deepEqual(scan.pins.map(p => `${p.pin} ${p.signal}`), ['GPIO12 mux=1']);
+  assert.match(scan.pins[0].source, /main\.c:22$/);
+});
+
+test('dropDisabledCode keeps both branches when it cannot tell', () => {
+  const kept = dropDisabledCode('#if SOMETHING_ELSE\nA\n#else\nB\n#endif\n#ifdef KNOWN\nC\n#else\nD\n#endif', new Map([['KNOWN', true]]));
+  assert.deepEqual(kept.split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#')), ['A', 'B', 'C']);
+});
+
+test('Microchip scan reads |= and &= ~ bit writes (the write-back\'s own pins.c)', () => {
+  const scan = scanMicrochipSources([{
+    path: 'mcc_generated_files/system/pins.c',
+    text: `void PINS_Initialize(void)
+{
+    LATB &= ~(1u << 5);
+    TRISB &= ~(1u << 5); /* output */
+    TRISB &= ~((1u << 6) | 0x0400);
+    TRISB |= (1u << 11); /* input */
+    CNPUB |= 1u << 12;
+}`
+  }], 'dsPIC33FJ128MC802');
+  const mode = (pin: string) => scan.pins.find(p => p.pin === pin)?.mode;
+  assert.equal(mode('RB5'), 'gpio-out');
+  assert.equal(mode('RB6'), 'gpio-out');
+  assert.equal(mode('RB10'), 'gpio-out');
+  assert.equal(mode('RB12'), 'gpio-in');   // pull-up only: kept as an input
+  assert.equal(mode('RB11'), undefined);   // a plain input with nothing else is not listed
+});
+
+test('MCC IO_<name> macros give the pin the name <name> (no IO_IO_ after a round trip)', () => {
+  const scan = scanMicrochipSources([{
+    path: 'mcc_generated_files/system/pins.h',
+    text: '#define IO_LED2_SetHigh()        (LATBbits.LATB6 = 1)\n#define IO_RB5_SetHigh()        (LATBbits.LATB5 = 1)\n'
+  }], 'dsPIC33FJ128MC802');
+  assert.equal(scan.pins.find(p => p.pin === 'RB6')?.label, 'LED2');
+  assert.equal(scan.pins.find(p => p.pin === 'RB5')?.label, undefined);
 });

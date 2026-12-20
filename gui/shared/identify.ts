@@ -73,7 +73,13 @@ function header(interfaceCfg: string, serial: string | undefined, transport: str
 const READ_IDS = String.raw`
 proc ident_rd {a} { if {[catch {set v [read_memory $a 32 1]} e]} { return ERR }; return [format 0x%08x [lindex $v 0]] }
 proc ident_say {k v} { echo "IDENT $k $v" }
-catch { ident_say dpidr [format 0x%08x [chip.dap dpreg 0]] }
+set dpidr ""
+catch { set dpidr [format 0x%08x [chip.dap dpreg 0]]; ident_say dpidr $dpidr }
+# DPv2 TARGETID (DP bank 2, 0x4): names the chip vendor where the ROM table is ARM's own (TI MSPM0, RP2040)
+set tdesigner ""
+if {$dpidr ne "" && (($dpidr >> 12) & 0xf) >= 2} {
+  if {![catch {set tid [chip.dap dpreg 0x24]}]} { ident_say targetid [format 0x%08x $tid]; set tdesigner [format %03x [expr {($tid >> 1) & 0x7ff}]] }
+}
 set cpuid [ident_rd 0xE000ED00]
 ident_say cpuid $cpuid
 set info ""
@@ -86,14 +92,17 @@ ident_say designer $designer
 ident_say part $part
 set pn 0
 if {$cpuid ne "ERR"} { set pn [expr {($cpuid >> 4) & 0xfff}] }
-switch -- [string tolower $designer] {
+set vendor [string tolower $designer]
+if {($vendor eq "" || $vendor eq "23b") && $tdesigner ne "" && $tdesigner ne "000" && $tdesigner ne "7ff"} { set vendor $tdesigner }
+ident_say vendor $vendor
+switch -- $vendor {
   020 {
     if {$pn == 0xc20 || $pn == 0xc60} { set addrs {0x40015800} } elseif {$pn == 0xd21} { set addrs {0xE0044000 0x44024000} } elseif {$pn == 0xc27} { set addrs {0x5C001000 0xE0042000} } else { set addrs {0xE0042000} }
     foreach a $addrs { set v [ident_rd $a]; ident_say mem:$a $v; if {$v ne "ERR" && $v ne "0x00000000"} break }
   }
   244 { foreach a {0x10000100 0x10000104} { ident_say mem:$a [ident_rd $a] } }
   017 {
-    if {$pn == 0xc60} { ident_say mem:0x41C40004 [ident_rd 0x41C40004] } elseif {$pn == 0xc23 || $pn == 0xc24} { foreach a {0x400FE000 0x400FE004} { ident_say mem:$a [ident_rd $a] } }
+    if {$pn == 0xc60} { foreach a {0x41C40004 0x41C40008 0x41C40018} { ident_say mem:$a [ident_rd $a] } } elseif {$pn == 0xc23 || $pn == 0xc24} { foreach a {0x400FE000 0x400FE004} { ident_say mem:$a [ident_rd $a] } }
   }
 }
 `;
@@ -205,6 +214,38 @@ stm('stm32wbx.cfg', 'STM32WB', [0x494, 0x495, 0x496]);
 stm('stm32wlx.cfg', 'STM32WL', [0x497]);
 stm('stm32c0x.cfg', 'STM32C0', [0x443, 0x453, 0x44c, 0x493, 0x44d]);
 
+/** TI MSPM0 DEVICEID PARTNUM -> family. */
+const MSPM0_FAMILIES: Record<number, string> = { 0xbb82: 'MSPM0L', 0xbb9f: 'MSPM0Lx22x', 0xbb88: 'MSPM0G', 0xbba9: 'MSPM0G', 0xbbbc: 'MSPM0G', 0xbba1: 'MSPM0C' };
+/** MSPM0C USERID variant -> package (OpenOCD mspm0.c, TI data sheet table "device identification"). */
+const MSPM0C_PACKAGES: Record<number, string> = { 0x70: 'MSPS003F4 PW20', 0x71: 'DGS20', 0x73: 'RUK (WQFN-20)', 0x75: 'DYY (SOT-16)', 0x77: 'DDF (SOT-8)', 0x79: 'DSG (WSON-8)' };
+
+/**
+ * TI MSPM0 factory region: DEVICEID (0x41C40004: TI's JEP106 code 0x17 in bits 11:1, family in 27:12),
+ * USERID (0x41C40008: part 15:0, variant 23:16) and SRAMFLASH (0x41C40018: main flash KB 11:0, SRAM KB 25:16).
+ */
+export function decodeMspm0(deviceId: number, userId?: number, sramFlash?: number): { name: string; targets: string[]; notes: string[] } | undefined {
+  if (!(deviceId & 1) || ((deviceId >>> 1) & 0x7ff) !== 0x17) return undefined;
+  const partNum = (deviceId >>> 12) & 0xffff;
+  const family = MSPM0_FAMILIES[partNum];
+  const flashKb = sramFlash !== undefined ? sramFlash & 0xfff : undefined;
+  const sramKb = sramFlash !== undefined ? (sramFlash >>> 16) & 0x3ff : undefined;
+  const memory = flashKb ? `${flashKb} KB flash, ${sramKb} KB SRAM` : '';
+  const notes: string[] = [];
+  let part = family ?? `MSPM0 (part 0x${partNum.toString(16)})`;
+  const targets: string[] = [];
+  if (family === 'MSPM0C' && flashKb) {
+    // C1103 and C1104 share the die ID; the flash the factory region reports tells them apart
+    part = flashKb <= 8 ? 'MSPM0C1103' : 'MSPM0C1104';
+    targets.push(`ti/${part.toLowerCase()}.cfg`);
+    const variant = userId !== undefined ? (userId >>> 16) & 0xff : undefined;
+    if (variant !== undefined && MSPM0C_PACKAGES[variant]) part += ` ${MSPM0C_PACKAGES[variant]}`;
+  }
+  targets.push('ti/mspm0.cfg');
+  const user = userId !== undefined ? `, USERID 0x${(userId >>> 0).toString(16)}` : '';
+  if (memory) notes.push(`Factory region: ${memory}, silicon version ${deviceId >>> 28}.`);
+  return { name: `TI ${part} (DEVICEID 0x${(deviceId >>> 0).toString(16)}${user}${memory ? `; ${memory}` : ''})`, targets, notes };
+}
+
 /** Catalog keywords per designer, for chips without an exact table entry. */
 const VENDOR_WORDS: Record<string, RegExp> = {
   '020': /^stm32/, '244': /^nordic\//, '017': /^ti\//, '015': /lpc|kinetis|kx|k[0-9]+|imx|nxp/, '01f': /atsam|sam[0-9a-z]|at91|microchip/,
@@ -218,8 +259,10 @@ export function identifyChip(parsed: ParsedIdent, catalog?: string[]): Omit<Chip
   const values = parsed.values;
   const notes: string[] = [];
   const core = coreName(values.cpuid);
-  const designerCode = (values.designer ?? '').toLowerCase().replace(/^0+(?=...)/, '').padStart(3, '0');
-  const designer = values.designer ? DESIGNERS[designerCode] ?? `JEP106 0x${designerCode}` : undefined;
+  // the vendor the script settled on (TARGETID or a vendor signature) wins over ARM's own ROM table
+  const rawDesigner = values.vendor || values.designer || '';
+  const designerCode = rawDesigner.toLowerCase().replace(/^0+(?=...)/, '').padStart(3, '0');
+  const designer = rawDesigner ? DESIGNERS[designerCode] ?? `JEP106 0x${designerCode}` : undefined;
   const mem = (address: string) => {
     const entry = Object.entries(values).find(([key]) => key.toLowerCase() === `mem:${address.toLowerCase()}`);
     const value = entry?.[1];
@@ -267,10 +310,13 @@ export function identifyChip(parsed: ParsedIdent, catalog?: string[]): Omit<Chip
   } else if (designerCode === '017') {
     const mspm0 = mem('0x41C40004');
     const did1 = mem('0x400FE004');
-    if (mspm0 !== undefined) {
-      deviceId = `0x${mspm0.toString(16)}`;
-      device = `TI MSPM0 (DEVICEID ${deviceId}, part 0x${((mspm0 >>> 12) & 0xffff).toString(16)})`;
-      if (have('ti/mspm0.cfg')) targets = ['ti/mspm0.cfg'];
+    const ti = mspm0 !== undefined ? decodeMspm0(mspm0, mem('0x41C40008'), mem('0x41C40018')) : undefined;
+    if (ti) {
+      deviceId = `0x${(mspm0! >>> 0).toString(16)}`;
+      device = ti.name;
+      targets = ti.targets.filter(have).slice(0, 1);
+      if (!targets.length && have('ti/mspm0.cfg')) targets = ['ti/mspm0.cfg'];
+      notes.push(...ti.notes);
     } else if (did1 !== undefined) {
       deviceId = `0x${did1.toString(16)}`;
       device = `TI Stellaris/Tiva C (DID1 ${deviceId})`;

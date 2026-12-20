@@ -10,6 +10,7 @@
 
 import type { CcsFamily } from './ccs';
 import type { VscodeFileReport } from './vscodeSetup';
+import { buildTaskLabel, debugPreparation, type BuildInvocation, type BuildTarget } from './buildTask';
 
 export interface CcsTargetSpec {
   /** Project name, e.g. 'pmt_head_board'. */
@@ -36,9 +37,13 @@ export interface CcsTargetSpec {
   /** Flash image for 'program' (.hex preferred, else .out/.bin), same expression convention. */
   hexRel: string;
   artifactsFound?: boolean;
+  /** The project to build before each debug session (shared/buildTask.ts). */
+  build?: BuildTarget;
 }
 
 export interface CcsSetupOptions {
+  /** How to start the project build (server/buildInvocation.ts); none: launches do not build first. */
+  build?: BuildInvocation;
   openocdPath: string;
   scriptRoot: string;
   /** Directory containing the family GDB (arm-none-eabi-gdb or c28x-elf-gdb). */
@@ -51,6 +56,11 @@ export interface CcsSetupOptions {
   svdPath: string;
   /** TI hex2000.exe for C2000 .out -> .hex conversion, '' when unresolved. */
   hex2000Path?: string;
+  /**
+   * C2000 COFF .out -> byte-addressed ELF for c28x-elf-gdb (contrib/.../c28x_coff_to_elf.py). GDB cannot read TI
+   * COFF, so the debug configurations use `elfRel` here and run the conversion task before each session.
+   */
+  gdbElf?: { elfRel: string; python: string; script: string; ofd2000: string; nm2000: string };
   liveWatch?: boolean;
   gdbPort?: number;
 }
@@ -94,6 +104,26 @@ export function targetConfigContent(target: CcsTargetSpec, options: CcsSetupOpti
   return `${lines.join('\n')}\n`;
 }
 
+/** Label of the C2000 task that writes the ELF GDB reads (see CcsSetupOptions.gdbElf). */
+export function ccsGdbElfTaskLabel(target: CcsTargetSpec): string {
+  return `GDB ELF: ${target.name}`;
+}
+
+/** C2000 with a COFF .out: convert it to the ELF c28x-elf-gdb reads (runs before every debug session). */
+export function ccsGdbElfTask(target: CcsTargetSpec, options: CcsSetupOptions): object | undefined {
+  const conv = options.gdbElf;
+  if (target.family !== 'c2000' || !conv) return undefined;
+  return {
+    label: ccsGdbElfTaskLabel(target),
+    type: 'shell',
+    command: conv.python,
+    args: [conv.script, target.elfRel, conv.elfRel, '--ofd2000', conv.ofd2000, '--nm2000', conv.nm2000],
+    group: 'build',
+    presentation: { reveal: 'silent', panel: 'dedicated', clear: true },
+    problemMatcher: []
+  };
+}
+
 /** cortex-debug configurations: managed openocd launch plus external attach. */
 export function ccsLaunchConfigurations(target: CcsTargetSpec, options: CcsSetupOptions, cfgPath: string): object[] {
   const port = options.gdbPort ?? 3333;
@@ -122,12 +152,18 @@ export function ccsLaunchConfigurations(target: CcsTargetSpec, options: CcsSetup
     launch.targetCore = options.targetCore ?? 'c2000';
     launch.gdbPath = gdbExe;
     launch.memoryAddressUnitBytes = 2;
+    if (options.gdbElf) launch.executable = options.gdbElf.elfRel;
   } else {
     launch.targetCore = options.targetCore ?? 'cortex-m';
     launch.toolchainPrefix = options.gdbExeName.replace(/-gdb$/, '');
+    // the image just built goes into flash before the session (GDB load through OpenOCD's flash driver)
+    launch.overrideLaunchCommands = ['monitor reset halt', 'load', 'monitor reset halt'];
     if (options.liveWatch) launch.liveWatch = { enabled: true, samplesPerSecond: 4 };
   }
   if (options.svdPath) launch.svdFile = options.svdPath;
+  // build first, then (C2000 COFF) write the ELF GDB reads
+  const before = ccsDebugPreparation(target, options).preLaunchTask;
+  if (before) launch.preLaunchTask = before;
 
   const attach: Record<string, unknown> = {
     name: `${target.name}: ${target.device ?? target.family} attach`,
@@ -146,6 +182,10 @@ export function ccsLaunchConfigurations(target: CcsTargetSpec, options: CcsSetup
   if (isC2000) {
     attach.targetCore = options.targetCore ?? 'c2000';
     attach.gdbPath = gdbExe;
+    if (options.gdbElf) {
+      attach.executable = options.gdbElf.elfRel;
+      attach.preLaunchTask = ccsGdbElfTaskLabel(target);
+    }
   } else {
     attach.targetCore = options.targetCore ?? 'cortex-m';
     attach.armToolchainPath = options.gdbBinDir;
@@ -154,6 +194,12 @@ export function ccsLaunchConfigurations(target: CcsTargetSpec, options: CcsSetup
   if (options.svdPath) attach.svdFile = options.svdPath;
 
   return [launch, attach];
+}
+
+/** The tasks a launch runs first: the build, then the C2000 GDB ELF when there is one. */
+export function ccsDebugPreparation(target: CcsTargetSpec, options: CcsSetupOptions): { preLaunchTask?: string; tasks: object[] } {
+  const after = target.family === 'c2000' && options.gdbElf ? [ccsGdbElfTaskLabel(target)] : [];
+  return debugPreparation(target.build, options.build, after);
 }
 
 /** Label of the C2000 hex-conversion task (hex2000 .out -> .hex). */
@@ -177,7 +223,11 @@ export function ccsHexTask(target: CcsTargetSpec, options: CcsSetupOptions): obj
 
 /** Flash task: plain OpenOCD program + verify + reset through the generated target cfg. */
 export function ccsFlashTask(target: CcsTargetSpec, options: CcsSetupOptions, targetCfgPath: string): object {
-  const dependsOn = target.family === 'c2000' && options.hex2000Path ? [ccsHexTaskLabel(target)] : undefined;
+  const steps = [
+    ...(target.build && options.build ? [buildTaskLabel(target.name)] : []),
+    ...(target.family === 'c2000' && options.hex2000Path ? [ccsHexTaskLabel(target)] : [])
+  ];
+  const dependsOn = steps.length ? steps : undefined;
   return {
     label: `Flash ${target.name} (${target.device ?? target.family})`,
     type: 'shell',
@@ -190,7 +240,7 @@ export function ccsFlashTask(target: CcsTargetSpec, options: CcsSetupOptions, ta
       '-c', `program {${target.hexRel}} verify reset run`,
       '-c', 'shutdown'
     ],
-    ...(dependsOn ? { dependsOn } : {}),
+    ...(dependsOn ? { dependsOn, dependsOrder: 'sequence' } : {}),
     group: 'build',
     presentation: { reveal: 'always', panel: 'dedicated', clear: true },
     problemMatcher: []

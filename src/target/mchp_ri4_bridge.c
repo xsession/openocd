@@ -199,11 +199,35 @@ static int mchp_ri4_dspic30_add_breakpoint(struct target *target, struct breakpo
 static int mchp_ri4_dspic30_remove_breakpoint(struct target *target, struct breakpoint *bp)
 {
 	struct mchp_ri4_bridge *bridge = target_to_mchp_ri4(target);
-	if (target->state != TARGET_HALTED)
+	bool resume = false;
+	int result = ERROR_OK;
+
+	/* BREAK sits in flash and must not stay there when GDB lets go of a
+	 * running target (e.g. on disconnect): pause the core to restore the
+	 * instruction, then let it run on. */
+	if (target->state == TARGET_RUNNING) {
+		bool halted = false;
+		result = dspic30_is_halted(bridge->dspic, &halted);
+		if (result == ERROR_OK && halted) {
+			result = mchp_ri4_dspic30_stopped(target);
+		} else if (result == ERROR_OK) {
+			result = dspic30_halt(bridge->dspic);
+			resume = true;
+		}
+		if (result != ERROR_OK)
+			return result;
+	} else if (target->state != TARGET_HALTED) {
 		return ERROR_TARGET_NOT_HALTED;
-	int result = mchp_ri4_dspic30_bp_write(bridge, bp, false);
+	}
+	result = mchp_ri4_dspic30_bp_write(bridge, bp, false);
 	if (result == ERROR_OK)
 		bp->is_set = false;
+	if (resume) {
+		register_cache_invalidate(bridge->core_cache);
+		int run = dspic30_run(bridge->dspic);
+		if (result == ERROR_OK)
+			result = run;
+	}
 	return result;
 }
 

@@ -13,9 +13,14 @@ import { scanConnectedAdapters } from './adapters';
 import { identifyAdapters } from './identify';
 import { generateVscodeSetup, importMplabxProject, resolveOpenOcd } from './mplabx';
 import { generateCcsVscodeSetup, importCcsProject } from './ccs';
+import { buildCcsProject } from './ccsBuild';
+import { buildStm32Project } from './stm32Build';
+import { buildMplabxProject } from './mplabxBuild';
+import { readState, writeState } from './state';
 import { generateStm32VscodeSetup, importStm32Project } from './stm32';
 import type { Stm32GenerateRequest } from '../shared/stm32Setup';
 import { makePinConfigProject, startPinConfigurator, stopPinConfigurator } from './pinconfig';
+import { exportPinConfigProject } from './pinconfigExport';
 import { installExtensions, openInVscode, vscodeStatus } from './vscodeExtensions';
 
 const serverDir = path.dirname(fileURLToPath(import.meta.url));
@@ -146,9 +151,22 @@ class TclClient {
 
 const tclClient = new TclClient();
 
+/**
+ * Stop a started tool with everything it started: launchers like `renode` are shell scripts around another
+ * process (dotnet), and killing only the script leaves the emulator running.
+ */
 function stopChild(force = false, target = child): void {
-  if (!target || target.killed) return;
-  target.kill(force ? 'SIGKILL' : 'SIGTERM');
+  if (!target || target.killed || target.exitCode !== null) return;
+  if (process.platform === 'win32' && target.pid) {
+    spawn('taskkill', ['/pid', String(target.pid), '/T', ...(force ? ['/F'] : [])], { windowsHide: true }).on('error', () => target.kill());
+    return;
+  }
+  try {
+    if (target.pid) process.kill(-target.pid, force ? 'SIGKILL' : 'SIGTERM');   // its own process group (detached below)
+    else target.kill(force ? 'SIGKILL' : 'SIGTERM');
+  } catch {
+    target.kill(force ? 'SIGKILL' : 'SIGTERM');
+  }
 }
 
 async function scanCategory(root: string, category: string): Promise<ConfigItem[]> {
@@ -261,7 +279,9 @@ async function launchProcess(executableInput: string, args: string[], cwdInput?:
     cwd,
     env: process.env,
     shell: false,
-    windowsHide: true
+    windowsHide: true,
+    // a process group of its own, so Stop reaches the processes it starts (see stopChild)
+    detached: process.platform !== 'win32'
   });
   child = spawned;
   status = {
@@ -415,6 +435,28 @@ async function handleMessage(ws: WebSocket, raw: string): Promise<void> {
         }
         break;
       }
+      case 'getState':
+        send(ws, { type: 'state', id: message.id, state: await readState() });
+        break;
+      case 'setState':
+        try {
+          send(ws, { type: 'state', id: message.id, state: await writeState(message.key, message.value) });
+        } catch {
+          send(ws, { type: 'state', id: message.id, state: await readState() });
+        }
+        break;
+      case 'buildCcsProject': {
+        try {
+          const jobId = message.jobId;
+          const build = message.kind === 'stm32' ? buildStm32Project : message.kind === 'mplabx' ? buildMplabxProject : buildCcsProject;
+          const result = await build(path.resolve(message.projectDir), message.config,
+            jobId ? line => send(ws, { type: 'vscodeLog', jobId, line }) : undefined);
+          send(ws, { type: 'ccsProjectBuilt', id: message.id, result });
+        } catch (error) {
+          send(ws, { type: 'ccsProjectBuilt', id: message.id, error: error instanceof Error ? error.message : String(error) });
+        }
+        break;
+      }
       case 'generateVscode': {
         try {
           const report = message.kind === 'ccs'
@@ -433,6 +475,13 @@ async function handleMessage(ws: WebSocket, raw: string): Promise<void> {
           send(ws, { type: 'pinConfig', id: message.id, report: await makePinConfigProject(message.request) });
         } catch (error) {
           send(ws, { type: 'pinConfig', id: message.id, error: errorText(error) });
+        }
+        break;
+      case 'exportPinConfig':
+        try {
+          send(ws, { type: 'pinConfigExported', id: message.id, report: await exportPinConfigProject(message.request) });
+        } catch (error) {
+          send(ws, { type: 'pinConfigExported', id: message.id, error: errorText(error) });
         }
         break;
       case 'startPinConfigurator':

@@ -10,6 +10,7 @@
 // of any existing .vscode files; the result is the merged file contents.
 
 import type { DebugTool, DebugToolId, DeviceProfile } from './microchip';
+import { buildTaskLabel, debugPreparation, type BuildInvocation, type BuildTarget } from './buildTask';
 
 export interface VscodeTargetSpec {
   /** Base name for the launch configuration and file slug, e.g. 'mr_gradient_temp_meas'. */
@@ -26,9 +27,13 @@ export interface VscodeTargetSpec {
   hexRel: string;
   /** True when elfRel/hexRel point at files that were actually found on disk. */
   artifactsFound?: boolean;
+  /** The project to build before each debug session (shared/buildTask.ts). */
+  build?: BuildTarget;
 }
 
 export interface VscodeSetupOptions {
+  /** How to start the project build (server/buildInvocation.ts); none: launches do not build first. */
+  build?: BuildInvocation;
   tool: DebugTool;
   profile: DeviceProfile;
   /** MCHP_RI4_VDD override; falls back to the profile default. */
@@ -153,7 +158,8 @@ export function launchConfigurations(target: VscodeTargetSpec, options: VscodeSe
       overrideLaunchCommands: ['monitor reset halt'],
       overrideRestartCommands: ['monitor reset halt'],
       overrideResetCommands: ['monitor reset halt'],
-      preLaunchTask: hexTaskLabel(target),
+      // build, then regenerate the HEX that 'mchp_ri4 program' flashes
+      preLaunchTask: debugPreparation(target.build, options.build, [hexTaskLabel(target)]).preLaunchTask,
       ...(options.svdPath ? { svdFile: options.svdPath } : {}),
       runToEntryPoint: 'main',
       ...(options.liveWatch ? { liveWatch: { enabled: true, samplesPerSecond: 4 } } : {})
@@ -211,7 +217,8 @@ export function flashTask(target: VscodeTargetSpec, options: VscodeSetupOptions,
       '-c', `set MCHP_RI4_FIRMWARE ${target.hexRel}`,
       '-f', programCfgPath
     ],
-    dependsOn: [hexTaskLabel(target)],
+    dependsOn: target.build && options.build ? [buildTaskLabel(target.name), hexTaskLabel(target)] : [hexTaskLabel(target)],
+    dependsOrder: 'sequence',
     group: 'build',
     presentation: { reveal: 'always', panel: 'dedicated', clear: true },
     problemMatcher: []
@@ -243,6 +250,9 @@ export interface VscodeGenerateTarget {
   hexPath?: string;
   expectedElfPath?: string;
   expectedHexPath?: string;
+  /** The .X project folder and configuration to build before debugging (else read from the ELF path). */
+  projectDir?: string;
+  config?: string;
 }
 
 export interface VscodeGenerateRequest {
@@ -371,6 +381,7 @@ export function buildFileSet(input: FileSetInput): FileSetOutput {
     files.push({ path: programCfg, kind: 'openocd-cfg', content: programConfigContent(target, options) });
     configs.push(...launchConfigurations(target, options, { debugCfg }));
     tasks.push(hexTask(target, options));
+    tasks.push(...debugPreparation(target.build, options.build, [hexTaskLabel(target)]).tasks);
     tasks.push(flashTask(target, options, programCfg));
 
     if (!target.artifactsFound) {

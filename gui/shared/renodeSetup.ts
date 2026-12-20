@@ -45,6 +45,10 @@ export interface RenodeSessionSpec {
   elfAbs?: string;
   /** cortex-debug executable expression ('${workspaceFolder}/…' or absolute). */
   elfRel?: string;
+  /** What GDB reads when it is not the loaded image (C2000: the ELF made from the COFF .out). */
+  debugElfRel?: string;
+  /** VS Code task to run before attaching (the one that writes debugElfRel). */
+  preLaunchTask?: string;
   /** GDB port this session's stub listens on. */
   gdbPort: number;
   /** Machine name inside Renode. */
@@ -92,12 +96,13 @@ export function renodeLoadCommands(spec: RenodeSessionSpec): string[] {
     const elf = renodePath(spec.elfAbs);
     // Loader templates may be ';'-separated for multi-core parts.
     return loader.split(';').map(c => c.trim()
-      .replace(/@\{elf\}/g, elf).replace(/@\{ELF\}/g, elf).replace(/@\{image\}/g, elf)).filter(Boolean);
+      // the template's '@' is Renode's file prefix: keep it in front of the path
+      .replace(/@\{(elf|ELF|image)\}/g, `@${elf}`)).filter(Boolean);
   }
   // Phantom-lane layouts (dsPIC) can't take an ELF — they need HEX-derived
   // LoadBinary images (spec.loadCommands / spec.imageRegions).
   if (spec.elfAbs && spec.profile?.image?.phantom_lane === undefined) {
-    return [`sysbus LoadELF ${renodePath(spec.elfAbs)}`];
+    return [`sysbus LoadELF @${renodePath(spec.elfAbs)}`];
   }
   return [];
 }
@@ -212,7 +217,8 @@ export function renodeLaunchConfiguration(spec: RenodeSessionSpec, options: Reno
     request: 'attach',
     servertype: 'external',
     cwd: '${workspaceFolder}',
-    executable: spec.elfRel ?? '',
+    executable: spec.debugElfRel ?? spec.elfRel ?? '',
+    ...(spec.preLaunchTask ? { preLaunchTask: spec.preLaunchTask } : {}),
     gdbTarget: `localhost:${spec.gdbPort}`,
     gdbPath: gdbExe,
     overrideAttachCommands: [`target-select extended-remote localhost:${spec.gdbPort}`],

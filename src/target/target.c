@@ -87,6 +87,7 @@ static struct target_type *target_types[] = {
 	&armv8r_target,
 	&avr32_ap7k_target,
 	&avr_target,
+	&avr8_target,
 	&c28x_target,
 	&cortexa_target,
 	&cortexm_target,

@@ -40,7 +40,13 @@ export function ProjectPage() {
   const { bridge, addLog, status } = useOpenOcd();
   // Output of the OpenOCD started from this page (debug server / flash), shown under its buttons.
   const [runOutput, setRunOutput] = useState('');
+  // CCS build: the project being built and the compiler's log
+  const [building, setBuilding] = useState('');
+  const [buildLog, setBuildLog] = useState('');
   const runFromHere = useRef(false);
+  /** what the page last started (OpenOCD, Renode), for the exit line */
+  const runningProgram = useRef('');
+  const regenerateAfterBuild = useRef(false);
   useEffect(() => {
     const append = (text: string) => {
       if (!runFromHere.current) return;
@@ -51,7 +57,7 @@ export function ProjectPage() {
       bridge.on('error', message => append(`\nerror: ${String(message)}\n`)),
       bridge.on('serverEvent', payload => {
         const { event, data } = payload as { event?: string; data?: string };
-        if (event === 'process-exit') append(`\n[OpenOCD exited: ${data ?? ''}]\n`);
+        if (event === 'process-exit') append(`\n[${runningProgram.current || 'OpenOCD'} exited: ${data ?? ''}]\n`);
       })
     ];
     return () => offs.forEach(off => off());
@@ -59,6 +65,21 @@ export function ProjectPage() {
   const [kind, setKind] = useState<ImportKind>('mplabx');
   const [importedKind, setImportedKind] = useState<ImportKind>('mplabx');
   const [root, setRoot] = useState('');
+  /** each project kind keeps its own folder, import and selection; switching kinds swaps them */
+  const perKind = useRef<Partial<Record<ImportKind, { root: string; result: ProjectImportResult | null; selected: Set<string> }>>>({});
+  // the last imported folder and kind come back after a restart of the GUI (kept by the server: the page's port changes)
+  useEffect(() => {
+    let cancelled = false;
+    bridge.getState().then(state => {
+      const roots = state.importRoots as Partial<Record<ImportKind, string>> | undefined;
+      if (!cancelled && roots) for (const [k, folder] of Object.entries(roots)) perKind.current[k as ImportKind] ??= { root: folder ?? '', result: null, selected: new Set() };
+      const last = state.lastImport as { kind?: ImportKind; root?: string } | undefined;
+      if (cancelled || !last?.root) return;
+      setRoot(current => current || last.root!);
+      if (last.kind) { setKind(last.kind); setImportedKind(last.kind); }
+    }).catch(() => { /* an older server: nothing remembered */ });
+    return () => { cancelled = true; };
+  }, [bridge]);
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState('');
   const [result, setResult] = useState<ProjectImportResult | null>(null);
@@ -76,6 +97,21 @@ export function ProjectPage() {
   const mplabxResult = importedKind === 'mplabx' ? (result as MplabxImportResult | null) : null;
   const ccsResult = importedKind === 'ccs' ? (result as CcsImportResult | null) : null;
   const stm32Result = importedKind === 'stm32' ? (result as Stm32ImportResult | null) : null;
+
+  function switchKind(next: ImportKind) {
+    if (next === kind) return;
+    perKind.current[kind] = { root, result: importedKind === kind ? result : null, selected };
+    const saved = perKind.current[next];
+    setKind(next);
+    setImportedKind(next);
+    setRoot(saved?.root ?? '');
+    setResult(saved?.result ?? null);
+    setSelected(saved?.selected ?? new Set());
+    setReport(null);
+    setWritten(false);
+    setBuildLog('');
+    setImportError('');
+  }
   const projects = (result?.projects ?? []) as AnyProject[];
   const selectedProjects = useMemo(
     () => projects.filter(p => selected.has(p.dir)),
@@ -93,9 +129,12 @@ export function ProjectPage() {
       const imported = await bridge.importProject(kind, folder);
       setResult(imported);
       setImportedKind(kind);
+      void bridge.setState('lastImport', { kind, root: folder }).catch(() => undefined);
+      const roots = Object.fromEntries(Object.entries(perKind.current).map(([k, v]) => [k, v?.root]));
+      void bridge.setState('importRoots', { ...roots, [kind]: folder }).catch(() => undefined);
       // Default: select every project that declares a device.
       setSelected(new Set((imported.projects as AnyProject[]).filter(p => {
-        if (kind === 'ccs') return (p as CcsProject).targetConfigs.length > 0;
+        if (kind === 'ccs') return (p as CcsProject).targetConfigs.length > 0 || Boolean(ccsDevice(p as CcsProject));
         if (kind === 'stm32') return Boolean((p as Stm32Project).device);
         return Boolean((p as MplabxProject).device);
       }).map(p => p.dir)));
@@ -104,6 +143,41 @@ export function ProjectPage() {
       setImportError(error instanceof Error ? error.message : String(error));
     } finally {
       setImporting(false);
+    }
+  }
+
+  /** Compile and link a project the way its IDE does (CCS, STM32CubeIDE, MPLAB X), then import again so its image shows up. */
+  async function buildCcs(project: CcsProject | Stm32Project | MplabxProject) {
+    const buildKind = importedKind;
+    const config = buildKind === 'mplabx' ? (project as MplabxProject).configurations[0]?.name : buildKind === 'stm32' ? undefined : ((project as CcsProject).buildConfigs.find(b => b.isDebug) ?? (project as CcsProject).buildConfigs[0])?.name;
+    setBuilding(project.dir);
+    setBuildLog(`Building ${project.name}${config ? ` (${config})` : ''}…\n`);
+    addLog('action', `build ${project.name}${config ? ` ${config}` : ''}`);
+    // the compiler's lines while it runs (vscodeLog events of this job)
+    const jobId = `build-${Date.now()}`;
+    const off = bridge.on('vscodeLog', payload => {
+      const { jobId: id, line } = payload as { jobId?: string; line?: string };
+      if (id === jobId && line) setBuildLog(current => current + line);
+    });
+    try {
+      const built = await bridge.buildCcsProject(project.dir, config, undefined, jobId, buildKind);
+      setBuildLog(built.log);
+      if (built.ok && result) {
+        const imported = await bridge.importProject(buildKind, result.root);
+        // Files written before the build point at the old image (and a dsPIC Renode session holds bins cut
+        // from the old HEX): write them again once the new import is in, with the same choices.
+        if (written) regenerateAfterBuild.current = true;
+        else { setReport(null); setWritten(false); }
+        setResult(imported);
+        addLog('info', `built ${built.outFile}`);
+      } else addLog('error', `${project.name}: ${built.error ?? 'build failed'}`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setBuildLog(current => `${current}${message}\n`);
+      addLog('error', message);
+    } finally {
+      off();
+      setBuilding('');
     }
   }
 
@@ -125,7 +199,8 @@ export function ProjectPage() {
         selections,
         write,
         liveWatch,
-        stlinkSerial: stlinkSerial.trim() || undefined
+        stlinkSerial: stlinkSerial.trim() || undefined,
+        renode
       };
       return request;
     }
@@ -150,7 +225,10 @@ export function ProjectPage() {
         elfPath: project.debugElf,
         hexPath: project.programHex,
         expectedElfPath: project.debugElf ? undefined : joinRel(project.dir, expected.elf),
-        expectedHexPath: project.programHex ? undefined : joinRel(project.dir, expected.hex)
+        expectedHexPath: project.programHex ? undefined : joinRel(project.dir, expected.hex),
+        // built before each debug session (the launch's preLaunchTask)
+        projectDir: project.dir,
+        config: conf
       };
     }).filter(t => t.device);
     if (!targets.length) return undefined;
@@ -169,7 +247,7 @@ export function ProjectPage() {
 
   async function doGenerate(write: boolean) {
     const request = buildRequest(write);
-    if (!request) return;
+    if (!request) return undefined;
     setGenerating(true);
     try {
       const generated = await bridge.generateVscodeSetup(importedKind, request);
@@ -180,12 +258,21 @@ export function ProjectPage() {
         ? `VS Code setup written: ${writtenCount} file(s) under ${result?.root}/.vscode`
         : `VS Code setup preview generated (${generated.files.length} file(s), nothing written)`);
       for (const warning of generated.warnings) addLog('info', `setup warning: ${warning}`);
+      return generated;
     } catch (error) {
       addLog('error', error instanceof Error ? error.message : String(error));
+      return undefined;
     } finally {
       setGenerating(false);
     }
   }
+
+  // After a build, the written .vscode files are written again from the new import (see buildCcs).
+  useEffect(() => {
+    if (!regenerateAfterBuild.current) return;
+    regenerateAfterBuild.current = false;
+    void doGenerate(true);
+  }, [result]);
 
   /** Substitute ${workspaceFolder} with the imported root for direct openocd launches. */
   function absExpr(expr: string | undefined): string {
@@ -199,13 +286,14 @@ export function ProjectPage() {
    */
   function startOpenOcd(label: string, executable: string, args: string[]) {
     const running = status.process?.running;
-    if (running && !window.confirm(`OpenOCD is already running:\n${status.process?.commandLine ?? ''}\n\nStop it and start ${label}?`)) {
-      setRunOutput(`${label}: not started, OpenOCD is already running (Stop it in the header, or confirm the replacement).`);
+    if (running && !window.confirm(`A tool started here is already running:\n${status.process?.commandLine ?? ''}\n\nStop it and start ${label}?`)) {
+      setRunOutput(`${label}: not started, a tool is already running (Stop it in the header, or confirm the replacement).`);
       return;
     }
     addLog('action', `${label}: ${executable} ${args.join(' ')}`);
     runFromHere.current = true;
-    setRunOutput(`$ ${executable} ${args.join(' ')}\n${running ? '[stopping the running OpenOCD first]\n' : ''}`);
+    runningProgram.current = /renode/i.test(executable.split(/[\\/]/).pop() ?? '') ? 'Renode' : 'OpenOCD';
+    setRunOutput(`$ ${executable} ${args.join(' ')}\n${running ? '[stopping the running tool first]\n' : ''}`);
     try {
       bridge.launch(executable, args, result?.root, Boolean(running));
     } catch (error) {
@@ -213,6 +301,19 @@ export function ProjectPage() {
       addLog('error', message);
       setRunOutput(previous => `${previous}error: ${message}\n`);
     }
+  }
+
+  /** Run a project's generated embeddyn Renode session (.vscode/renode/<slug>.resc) headless, started. */
+  async function runInRenode(project: CcsProject | Stm32Project | MplabxProject) {
+    const label = `${project.name}: Renode`;
+    const slug = slugify(project.name);
+    // Write the session again first, so it runs the image as it is now (a build in the IDE since then).
+    const current = (renode && written && await doGenerate(true)) || report;
+    const resc = current?.files.map(f => f.path).find(p => /[\\/]renode[\\/][^\\/]+\.resc$/.test(p) && p.replace(/\\/g, '/').includes(`/${project.dir.replace(/\\/g, '/').split('/').pop()}/`))
+      ?? current?.files.map(f => f.path).find(p => p.endsWith(`${slug}.resc`));
+    if (!current?.resolved.renodeExe) { cannotStart(label, 'Renode was not found; see "resolved" in the setup output'); return; }
+    if (!resc) { cannotStart(label, 'no Renode session for this project: tick "Also generate embeddyn Renode sessions" and press Write .vscode files'); return; }
+    startOpenOcd(label, current.resolved.renodeExe, ['--plain', '--disable-gui', resc, '-e', 'start']);
   }
 
   /** Say on the page why a project button cannot start anything, instead of doing nothing. */
@@ -297,15 +398,15 @@ export function ProjectPage() {
             <Field label="Project kind">
               <div className="segmented">
                 <label className={kind === 'mplabx' ? 'selected' : ''}>
-                  <input type="radio" name="import-kind" checked={kind === 'mplabx'} onChange={() => setKind('mplabx')} />
+                  <input type="radio" name="import-kind" checked={kind === 'mplabx'} onChange={() => switchKind('mplabx')} />
                   MPLAB X
                 </label>
                 <label className={kind === 'ccs' ? 'selected' : ''}>
-                  <input type="radio" name="import-kind" checked={kind === 'ccs'} onChange={() => setKind('ccs')} />
+                  <input type="radio" name="import-kind" checked={kind === 'ccs'} onChange={() => switchKind('ccs')} />
                   CCS
                 </label>
                 <label className={kind === 'stm32' ? 'selected' : ''}>
-                  <input type="radio" name="import-kind" checked={kind === 'stm32'} onChange={() => setKind('stm32')} />
+                  <input type="radio" name="import-kind" checked={kind === 'stm32'} onChange={() => switchKind('stm32')} />
                   STM32
                 </label>
               </div>
@@ -335,23 +436,38 @@ export function ProjectPage() {
           ) : projects.length === 0 ? (
             <EmptyState title="No projects found">{result.warnings.join(' ') || 'No projects under this folder.'}</EmptyState>
           ) : importedKind === 'mplabx' ? (
-            <MplabxProjectTable
-              projects={mplabxResult!.projects}
-              selected={selected}
-              onToggle={toggleProject}
-            />
+            <>
+              <MplabxProjectTable
+                projects={mplabxResult!.projects}
+                selected={selected}
+                onToggle={toggleProject}
+                building={building}
+                onBuild={buildCcs}
+              />
+              {buildLog && <OutputPanel output={buildLog} />}
+            </>
           ) : importedKind === 'stm32' ? (
-            <Stm32ProjectTable
-              projects={stm32Result!.projects}
-              selected={selected}
-              onToggle={toggleProject}
-            />
+            <>
+              <Stm32ProjectTable
+                projects={stm32Result!.projects}
+                selected={selected}
+                onToggle={toggleProject}
+                building={building}
+                onBuild={buildCcs}
+              />
+              {buildLog && <OutputPanel output={buildLog} />}
+            </>
           ) : (
-            <CcsProjectTable
-              projects={ccsResult!.projects}
-              selected={selected}
-              onToggle={toggleProject}
-            />
+            <>
+              <CcsProjectTable
+                projects={ccsResult!.projects}
+                selected={selected}
+                onToggle={toggleProject}
+                building={building}
+                onBuild={buildCcs}
+              />
+              {buildLog && <OutputPanel output={buildLog} />}
+            </>
           )}
         </Card>
 
@@ -389,12 +505,10 @@ export function ProjectPage() {
             <input type="checkbox" checked={liveWatch} onChange={event => setLiveWatch(event.target.checked)} />
             Enable cortex-debug liveWatch (brief core halt per sample)
           </label>
-          {importedKind !== 'stm32' && (
-            <label className="check-row">
-              <input type="checkbox" checked={renode} onChange={event => setRenode(event.target.checked)} />
-              Also generate embeddyn Renode sessions (.vscode/renode/*.resc + attach config + “Renode” task per supported device)
-            </label>
-          )}
+          <label className="check-row">
+            <input type="checkbox" checked={renode} onChange={event => setRenode(event.target.checked)} />
+            Also generate embeddyn Renode sessions (.vscode/renode/*.resc + attach config + “Renode” task per supported device)
+          </label>
           <div className="button-row">
             <button disabled={generating || selectedProjects.length === 0} onClick={() => void doGenerate(false)}>
               Preview
@@ -428,6 +542,7 @@ export function ProjectPage() {
                     <span key={project.dir} style={{ display: 'inline-flex', gap: '0.3rem', alignItems: 'center' }}>
                       <button onClick={() => launchConfig('mplabx', project.dir, 'debug')} title="Start OpenOCD with the debug executive and GDB server">{project.name}: debug server</button>
                       <button onClick={() => launchConfig('mplabx', project.dir, 'program')} title="ICSP program + verify, then release">flash</button>
+                      <button onClick={() => runInRenode(project as MplabxProject)} title="Run the generated Renode session (no board needed); its GDB server is on the port the .resc names">run in Renode</button>
                     </span>
                   ))}
                 </div>
@@ -438,6 +553,7 @@ export function ProjectPage() {
                     <span key={project.dir} style={{ display: 'inline-flex', gap: '0.3rem', alignItems: 'center' }}>
                       <button onClick={() => launchConfig('ccs', project.dir, 'debug', project.name)} title="Start OpenOCD with the generated target cfg (GDB server on :3333)">{project.name}: debug server</button>
                       <button onClick={() => ccsFlash(project)} title="OpenOCD program + verify + reset through the generated target cfg">flash</button>
+                      <button onClick={() => runInRenode(project)} title="Run the generated Renode session (no board needed); its GDB server is on the port the .resc names">run in Renode</button>
                     </span>
                   ))}
                 </div>
@@ -448,6 +564,7 @@ export function ProjectPage() {
                     <span key={project.dir} style={{ display: 'inline-flex', gap: '0.3rem', alignItems: 'center' }}>
                       <button onClick={() => launchConfig('stm32', project.dir, 'debug', project.name)} title="Start OpenOCD with the generated ST-LINK cfg (GDB server on :3333)">{project.name}: debug server</button>
                       <button onClick={() => stm32Flash(project)} title="OpenOCD program + verify + reset over the ST-LINK">flash</button>
+                      <button onClick={() => runInRenode(project)} title="Run the generated Renode session (no board needed); its GDB server is on the port the .resc names">run in Renode</button>
                     </span>
                   ))}
                 </div>
@@ -455,7 +572,7 @@ export function ProjectPage() {
               {runOutput && (
                 <div>
                   <div className="muted" style={{ fontSize: '0.72rem', margin: '0.4rem 0 0.2rem' }}>
-                    OpenOCD {status.process?.running ? `running (pid ${status.process.pid ?? '?'})` : 'not running'} — full log on the Console page
+                    {status.process?.running ? `${baseName(status.process.commandLine?.split(' ')[0] ?? 'process')} running (pid ${status.process.pid ?? '?'})` : 'nothing running'} — full log on the Console page
                   </div>
                   <OutputPanel output={runOutput} />
                 </div>
@@ -501,7 +618,9 @@ export function ProjectPage() {
   );
 }
 
-function MplabxProjectTable({ projects, selected, onToggle }: {
+function MplabxProjectTable({ projects, selected, onToggle, building, onBuild }: {
+  building: string;
+  onBuild: (project: MplabxProject) => void;
   projects: MplabxProject[];
   selected: Set<string>;
   onToggle: (dir: string) => void;
@@ -539,6 +658,12 @@ function MplabxProjectTable({ projects, selected, onToggle }: {
                 </td>
                 <td className="mono" style={{ fontSize: '0.68rem', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={project.programHex}>
                   {project.programHex ? baseName(project.programHex) : <span className="muted">—</span>}
+                  <div>
+                    <button className="compact" disabled={Boolean(building)} onClick={() => onBuild(project)}
+                      title="Compile and link with XC16 the way MPLAB X builds a debug image (dist/<conf>/debug/<name>.X.debug.elf + .hex)">
+                      {building === project.dir ? 'building…' : project.debugElf ? 'rebuild' : 'build'}
+                    </button>
+                  </div>
                 </td>
                 <td>
                   {project.device && (
@@ -556,10 +681,12 @@ function MplabxProjectTable({ projects, selected, onToggle }: {
   );
 }
 
-function CcsProjectTable({ projects, selected, onToggle }: {
+function CcsProjectTable({ projects, selected, onToggle, building, onBuild }: {
   projects: CcsProject[];
   selected: Set<string>;
   onToggle: (dir: string) => void;
+  building: string;
+  onBuild: (project: CcsProject) => void;
 }) {
   return (
     <div className="table-wrap">
@@ -604,6 +731,12 @@ function CcsProjectTable({ projects, selected, onToggle }: {
                   {debugImg || progImg
                     ? <>{debugImg && <div>{debugImg}</div>}{progImg && progImg !== debugImg && <div className="muted">flash: {progImg}</div>}</>
                     : <span className="muted">not built</span>}
+                  <div>
+                    <button className="compact" disabled={Boolean(building)} onClick={() => onBuild(project)}
+                      title="Compile and link with the TI compiler, using the project's own CCS build settings">
+                      {building === project.dir ? 'building…' : debugImg || progImg ? 'rebuild' : 'build'}
+                    </button>
+                  </div>
                 </td>
                 <td>
                   {mapping && (
@@ -621,10 +754,12 @@ function CcsProjectTable({ projects, selected, onToggle }: {
   );
 }
 
-function Stm32ProjectTable({ projects, selected, onToggle }: {
+function Stm32ProjectTable({ projects, selected, onToggle, building, onBuild }: {
   projects: Stm32Project[];
   selected: Set<string>;
   onToggle: (dir: string) => void;
+  building: string;
+  onBuild: (project: Stm32Project) => void;
 }) {
   return (
     <div className="table-wrap">
@@ -656,6 +791,14 @@ function Stm32ProjectTable({ projects, selected, onToggle }: {
               </td>
               <td className="mono" style={{ fontSize: '0.68rem' }} title={project.debugElf}>
                 {project.debugElf ? baseName(project.debugElf) : <span className="muted">not built</span>}
+                {project.cprojectPath && (
+                  <div>
+                    <button className="compact" disabled={Boolean(building)} onClick={() => onBuild(project)}
+                      title="Compile and link with arm-none-eabi-gcc, using the project's own STM32CubeIDE build settings (Debug)">
+                      {building === project.dir ? 'building…' : project.debugElf ? 'rebuild' : 'build'}
+                    </button>
+                  </div>
+                )}
               </td>
             </tr>
           ))}

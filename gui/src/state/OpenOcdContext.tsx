@@ -164,9 +164,23 @@ export function OpenOcdProvider({ children }: { children: ReactNode }) {
     };
   }, [addLog, bridge, settingsState.wsUrl]);
 
+  // a host that frames the Studio (the embeddyn Lab) gives its own theme, in the address and when it changes
+  const [hostTheme, setHostTheme] = useState<string | null>(() => {
+    const given = new URLSearchParams(window.location.search).get('theme');
+    return given === 'dark' || given === 'light' ? given : null;
+  });
   useEffect(() => {
-    document.documentElement.dataset.theme = settingsState.theme;
-  }, [settingsState.theme]);
+    const listen = (event: MessageEvent) => {
+      const data = event.data as { type?: string; theme?: string } | null;
+      if (event.source === window.parent && data?.type === 'embeddyn:theme' && (data.theme === 'dark' || data.theme === 'light')) setHostTheme(data.theme);
+    };
+    window.addEventListener('message', listen);
+    return () => window.removeEventListener('message', listen);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = hostTheme ?? settingsState.theme;
+  }, [hostTheme, settingsState.theme]);
 
   const setSession = useCallback((session: SessionConfig) => {
     setSessionState(session);

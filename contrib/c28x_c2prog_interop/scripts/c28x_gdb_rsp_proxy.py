@@ -9,7 +9,7 @@ corrupt GDB's frame/PC model, and because unlike ARM it does not treat odd
 addresses as Thumb-mode symbols.  No profile provides real target disassembly
 or a meaningful stack unwind.
 """
-import argparse, socket, socketserver, threading, time
+import argparse, select, socket, socketserver, threading, time
 
 # OpenOCD C28x order: PC,SP,ACC,P,XT,ST0,ST1,XAR0..7,IER,IFR,DP,DBGIER,RPC.
 C28X_SIZES = [4, 2, 4, 4, 4, 2, 2] + [4] * 8 + [2, 2, 2, 2, 4]
@@ -56,7 +56,28 @@ RISCV_TO_C28X = [
     0,
 ]
 
+# Native c28x profile for c28x-elf-gdb (GIT_ embeddyn externals/patches/
+# binutils-gdb): the register order of Renode's C2000 GDB feature, and GDB
+# byte addresses = 2 * C28x word addresses.  PC is reported in bytes; the
+# other registers keep their word values.  OpenOCD takes word addresses
+# with byte counts in m/M packets; the proxy translates.  FPU registers are
+# not available through OpenOCD and read as zero.
+C28X_NATIVE_NAMES = ('xar0 xar1 xar2 xar3 xar4 xar5 xar6 xar7 acc p xt sp dp '
+                     'st0 st1 ier ifr dbgier pc rpc r0h r1h r2h r3h r4h r5h '
+                     'r6h r7h stf rb').split()
+C28X_NATIVE_SIZES = [4] * 11 + [2] * 7 + [4] * 12
+C28X_NATIVE_MAP = [7, 8, 9, 10, 11, 12, 13, 14, 2, 3, 4, 1, 17, 5, 6, 15, 16, 18, 0, 19] + [None] * 10
+C28X_NATIVE_PC = 18
+
 PROFILES = {
+    'c28x': {
+        'architecture': 'c28x',
+        'feature': 'org.gnu.gdb.c28x.core',
+        'names': C28X_NATIVE_NAMES,
+        'sizes': C28X_NATIVE_SIZES,
+        'map': C28X_NATIVE_MAP,
+        'bytes': True,
+    },
     'riscv32': {
         'architecture': 'riscv:rv32',
         'feature': 'org.gnu.gdb.riscv.cpu',
@@ -92,7 +113,10 @@ def xml_doc():
     regs = []
     for i, (n, size) in enumerate(zip(spec['names'], spec['sizes'])):
         bits = size * 8
-        if n in ('esp', 'sp'):
+        if PROFILE == 'c28x':
+            typ = ('code_ptr' if n == 'pc' else 'ieee_single' if n.endswith('h') and n[0] == 'r'
+                   else 'uint%d' % bits)
+        elif n in ('esp', 'sp'):
             typ = 'data_ptr'
         elif n in ('eip', 'pc'):
             typ = 'code_ptr'
@@ -100,7 +124,7 @@ def xml_doc():
             typ = 'i387_ext'
         else:
             typ = 'int32'
-        grp = ' group="float"' if PROFILE == 'i386' and i >= 24 else ''
+        grp = ' group="float"' if (PROFILE == 'i386' and i >= 24) or (PROFILE == 'c28x' and i >= 20) else ''
         regs.append('<reg name="%s" bitsize="%d" type="%s"%s/>' % (n, bits, typ, grp))
     return (('<?xml version="1.0"?>\n<!DOCTYPE target SYSTEM "gdb-target.dtd">\n'
              '<target version="1.0">\n<architecture>%s</architecture>\n'
@@ -164,10 +188,84 @@ def decode_g(payload):
     for i, n in enumerate(C28X_SIZES):
         vals.append(int.from_bytes(raw[C28X_OFF[i]:C28X_OFF[i] + n], 'little'))
     out = bytearray()
-    for idx, size in zip(spec['map'], spec['sizes']):
-        v = 0 if idx is None else vals[idx]
-        out += v.to_bytes(4, 'little') + bytes(max(0, size - 4))
+    for rno, (idx, size) in enumerate(zip(spec['map'], spec['sizes'])):
+        v = 0 if idx is None else to_gdb(rno, vals[idx])
+        out += v.to_bytes(min(size, 4), 'little') + bytes(max(0, size - 4))
     return hx(out)
+
+
+def to_gdb(rno, value):
+    """Register value as GDB sees it: the native profile's PC is in bytes."""
+    if profile().get('bytes') and rno == C28X_NATIVE_PC:
+        return (value * 2) & 0xffffffff
+    return value
+
+
+def from_gdb(rno, value):
+    if profile().get('bytes') and rno == C28X_NATIVE_PC:
+        return value // 2
+    return value
+
+
+# ---- byte <-> word address translation for the native profile
+
+
+def _addr_len(args):
+    a, n = args.split(b',', 1)
+    return int(a, 16), int(n, 16)
+
+
+def read_bytes(s, addr, n):
+    """Read N bytes at GDB byte address ADDR from OpenOCD (word address,
+    byte count).  Returns (error_reply, data)."""
+    first = addr & ~1
+    total = n + (addr & 1)
+    total += total & 1
+    r = s.cmd(b'm%x,%x' % (first // 2, total))
+    if r.startswith(b'E') or not r:
+        return r or b'E01', None
+    data = fromhex_or_raw(r)
+    return None, data[addr & 1:(addr & 1) + n]
+
+
+def write_bytes(s, addr, data):
+    first = addr & ~1
+    buf = bytearray(data)
+    if addr & 1:
+        err, head = read_bytes(s, first, 1)
+        if err:
+            return err
+        buf[:0] = head
+    if len(buf) & 1:
+        err, tail = read_bytes(s, first + len(buf), 1)
+        if err:
+            return err
+        buf += tail
+    return s.cmd(b'M%x,%x:' % (first // 2, len(buf)) + hx(bytes(buf)))
+
+
+def scale_memory_map(xml):
+    import re
+
+    def fix(m):
+        return m.group(1) + ('0x%x' % (int(m.group(2), 0) * 2)).encode() + m.group(3)
+    xml = re.sub(rb'((?:start|length)=")([^"]+)(")', fix, xml)
+    return re.sub(rb'(<property name="blocksize">)([^<]+)(</property>)', fix, xml)
+
+
+def scale_stop_reply(r):
+    """Drop expedited registers (OpenOCD numbering) and scale watch addresses."""
+    if not r[:1] in (b'T',) or len(r) < 3:
+        return r
+    parts = [p for p in r[3:].split(b';') if p]
+    keep = []
+    for p in parts:
+        k, _, v = p.partition(b':')
+        if k in (b'watch', b'rwatch', b'awatch'):
+            keep.append(k + b':' + (b'%x' % (int(v, 16) * 2)))
+        elif not all(ch in b'0123456789abcdefABCDEF' for ch in k):
+            keep.append(p)
+    return r[:3] + b''.join(p + b';' for p in keep)
 
 
 def xml_chunk(q):
@@ -188,28 +286,56 @@ class Conn:
         self.buf = bytearray()
         self.lock = threading.Lock()
 
+    def take(self):
+        """Return the next complete buffered packet (or b'\\x03' for a
+        Ctrl-C byte outside a packet), or None if none is buffered yet."""
+        try:
+            start = self.buf.index(ord('$'))
+        except ValueError:
+            start = -1
+        brk = self.buf.find(b'\x03', 0, start if start >= 0 else len(self.buf))
+        if brk >= 0:
+            del self.buf[:brk + 1]
+            return b'\x03'
+        if start >= 0:
+            escf = False
+            for i in range(start + 1, len(self.buf)):
+                b = self.buf[i]
+                if b == ord('#') and not escf and i + 2 < len(self.buf):
+                    pkt = bytes(self.buf[start + 1:i])
+                    del self.buf[:i + 3]
+                    return pkt
+                if escf:
+                    escf = False
+                elif b == ord('}'):
+                    escf = True
+        return None
+
+    def take_break(self):
+        """Consume Ctrl-C bytes that are not inside a packet."""
+        try:
+            start = self.buf.index(ord('$'))
+        except ValueError:
+            start = len(self.buf)
+        head = self.buf[:start]
+        if b'\x03' not in head:
+            return False
+        del self.buf[:start]
+        self.buf[0:0] = head.replace(b'\x03', b'')
+        return True
+
+    def fill(self):
+        d = self.sock.recv(4096)
+        if not d:
+            raise EOFError
+        self.buf += d
+
     def read(self):
         while True:
-            try:
-                start = self.buf.index(ord('$'))
-            except ValueError:
-                start = -1
-            if start >= 0:
-                escf = False
-                for i in range(start + 1, len(self.buf)):
-                    b = self.buf[i]
-                    if b == ord('#') and not escf and i + 2 < len(self.buf):
-                        pkt = bytes(self.buf[start + 1:i])
-                        del self.buf[:i + 3]
-                        return pkt
-                    if escf:
-                        escf = False
-                    elif b == ord('}'):
-                        escf = True
-            d = self.sock.recv(4096)
-            if not d:
-                raise EOFError
-            self.buf += d
+            pkt = self.take()
+            if pkt is not None:
+                return pkt
+            self.fill()
 
     def write(self, pkt):
         self.sock.sendall(b'$' + pkt + b'#%02x' % (sum(pkt) & 255))
@@ -220,6 +346,28 @@ class Conn:
             r = self.read()
             self.sock.sendall(b'+')
             return r
+
+
+def run_wait(c, s, pkt):
+    """Send a resume packet and wait for its stop reply.  Meanwhile relay
+    'O' console/keep-alive packets to GDB and pass GDB's Ctrl-C (0x03) on to
+    OpenOCD, so 'interrupt' works while the target runs."""
+    s.write(pkt)
+    while True:
+        r = s.take()
+        if r is not None:
+            s.sock.sendall(b'+')
+            if r.startswith(b'O') and r != b'OK':
+                c.write(r)
+                continue
+            return r
+        ready, _, _ = select.select([s.sock, c.sock], [], [])
+        if c.sock in ready:
+            c.fill()
+            if c.take_break():
+                s.sock.sendall(b'\x03')
+        if s.sock in ready:
+            s.fill()
 
 
 def preg(server, cidx):
@@ -236,7 +384,11 @@ def connect_upstream(server, timeout=20):
     end = time.time() + timeout
     while True:
         try:
-            return socket.create_connection((server.uh, server.up), timeout=1)
+            sock = socket.create_connection((server.uh, server.up), timeout=1)
+            # The 1 s timeout is for connecting only: a stop reply after a long
+            # continue may take any time.
+            sock.settimeout(None)
+            return sock
         except OSError:
             if time.time() >= end:
                 raise
@@ -244,6 +396,46 @@ def connect_upstream(server, timeout=20):
 
 
 class Handler(socketserver.BaseRequestHandler):
+    def byte_mode(self, pkt, s):
+        """Native profile: translate addresses; None = not handled here."""
+        try:
+            if pkt[:1] == b'm':
+                a, n = _addr_len(pkt[1:])
+                err, data = read_bytes(s, a, n)
+                return err or hx(data)
+            if pkt[:1] == b'M':
+                head, data = pkt[1:].split(b':', 1)
+                a, n = _addr_len(head)
+                return write_bytes(s, a, bytes.fromhex(data.decode())[:n])
+            if pkt[:1] in (b'X', b'G'):
+                return b''                      # GDB falls back to M / P
+            if pkt[:1] in (b'Z', b'z') and pkt[1:2] in (b'0', b'1', b'2', b'3', b'4'):
+                kind, a, rest = pkt[1:].split(b',', 2)
+                a = int(a, 16)
+                if kind in (b'0', b'1'):
+                    return s.cmd(pkt[:1] + kind + b',%x,%s' % (a // 2, rest))
+                return s.cmd(pkt[:1] + kind + b',%x,%x' % (a // 2, (int(rest, 16) + 1) & ~1))
+            if pkt.startswith(b'qXfer:memory-map:read:'):
+                # Fetch the whole map once, scale it, serve GDB's chunks from it.
+                off, ln = _addr_len(pkt.split(b':')[-1])
+                if off == 0 or getattr(self, 'memory_map', None) is None:
+                    doc, pos = b'', 0
+                    while True:
+                        r = s.cmd(b'qXfer:memory-map:read::%x,%x' % (pos, 0x400))
+                        if r[:1] not in (b'l', b'm'):
+                            return r
+                        part = unesc(r[1:])
+                        doc += part
+                        pos += len(part)
+                        if r[:1] == b'l' or not part:
+                            break
+                    self.memory_map = scale_memory_map(doc)
+                c = self.memory_map[off:off + ln]
+                return (b'l' if off + len(c) >= len(self.memory_map) else b'm') + esc(c)
+        except ValueError:
+            return b'E01'
+        return None
+
     def handle(self):
         up = connect_upstream(self.server)
         c = Conn(self.request)
@@ -254,14 +446,33 @@ class Handler(socketserver.BaseRequestHandler):
                     pkt = c.read()
                 except EOFError:
                     break
+                if pkt == b'\x03':
+                    # Ctrl-C with no resume pending: pass it on, no ack.
+                    s.sock.sendall(b'\x03')
+                    continue
                 c.sock.sendall(b'+')
                 if self.server.verbose:
                     print('C>', pkt[:150], flush=True)
                 # Software breakpoints cannot patch flash; use the two C28x analysis units.
                 if len(pkt) > 1 and pkt[:1] in (b'Z', b'z') and pkt[1:2] == b'0':
                     pkt = pkt[:1] + b'1' + pkt[2:]
+                # TI DWARF sizes count 16-bit words, so GDB asks for 1-byte
+                # watchpoints on 16-bit variables; OpenOCD's C28x analysis
+                # units take whole words (an even byte count).
+                if len(pkt) > 1 and pkt[:1] in (b'Z', b'z') and pkt[1:2] in (b'2', b'3', b'4'):
+                    try:
+                        head, ln = pkt.rsplit(b',', 1)
+                        n = int(ln, 16)
+                        if n & 1:
+                            pkt = head + (b',%x' % (n + 1))
+                    except ValueError:
+                        pass
                 reply = None
-                if pkt.startswith(b'qXfer:features:read:'):
+                if profile().get('bytes'):
+                    reply = self.byte_mode(pkt, s)
+                if reply is not None:
+                    pass
+                elif pkt.startswith(b'qXfer:features:read:'):
                     reply = xml_chunk(pkt)
                 elif pkt == b'g':
                     r = s.cmd(pkt)
@@ -275,7 +486,8 @@ class Handler(socketserver.BaseRequestHandler):
                     if rno < len(spec['map']) and spec['map'][rno] is not None:
                         err, val = preg(s, spec['map'][rno])
                         width = spec['sizes'][rno]
-                        reply = err or hx(val.to_bytes(4, 'little') + bytes(max(0, width - 4)))
+                        reply = err or hx(to_gdb(rno, val).to_bytes(min(width, 4), 'little') +
+                                          bytes(max(0, width - 4)))
                     elif rno < len(spec['sizes']):
                         reply = hx(bytes(spec['sizes'][rno]))
                 elif pkt.startswith(b'P') and b'=' in pkt:
@@ -293,6 +505,9 @@ class Handler(socketserver.BaseRequestHandler):
                         except Exception:
                             raw = unesc(rhs)
                         width = C28X_SIZES[cidx]
+                        if spec.get('bytes'):
+                            val = from_gdb(rno, int.from_bytes(raw, 'little'))
+                            raw = val.to_bytes(8, 'little')
                         reply = s.cmd(('P%x=' % cidx).encode() + hx(raw[:width].ljust(width, b'\0')))
                 if pkt.startswith(b'qRcmd,'):
                     s.write(pkt)
@@ -305,6 +520,10 @@ class Handler(socketserver.BaseRequestHandler):
                         if not r.startswith(b'O') or r == b'OK':
                             break
                     continue
+                if reply is None and (pkt[:1] in (b'c', b'C', b's', b'S') or pkt.startswith(b'vCont;')):
+                    reply = run_wait(c, s, pkt)
+                    if profile().get('bytes'):
+                        reply = scale_stop_reply(reply)
                 if reply is None:
                     reply = s.cmd(pkt)
                 if self.server.verbose:

@@ -26,7 +26,9 @@ import {
   type CcsTargetConfig
 } from '../shared/ccs';
 import {
+  ccsDebugPreparation,
   ccsFlashTask,
+  ccsGdbElfTask,
   ccsHexTask,
   ccsLaunchConfigurations,
   targetConfigContent,
@@ -40,9 +42,12 @@ import { mergeLaunchJson, mergeTasksJson, type GeneratedFile, type VscodeFileRep
 import { buildRenodeFileSet } from '../shared/renodeSetup';
 import { prepareRenodeSpecs, resolveRenode, type RenodeTargetInput } from './renode';
 import { resolveGenericBinDir, resolveGdbBinDir, resolveOpenOcd, resolveScriptRoot } from './mplabx';
+import { c2000CgtCandidates } from './ccsBuild';
+import { resolveBuildInvocation } from './buildInvocation';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const repositoryRoot = path.resolve(__dirname, '..', '..');
+// the Lab (and a release) pass the OpenOCD checkout; bundled into dist-electron, __dirname/../.. is not it
+const repositoryRoot = process.env.OPENOCD_GUI_REPO_ROOT ? path.resolve(process.env.OPENOCD_GUI_REPO_ROOT) : path.resolve(__dirname, '..', '..');
 
 const MAX_PROJECTS = 50;
 const ARTIFACT_KINDS = new Set(['out', 'hex', 'elf', 'bin', 'srec', 'mot', 'map']);
@@ -286,6 +291,10 @@ async function resolveHex2000(): Promise<string> {
     const candidate = /hex2000(\.exe)?$/i.test(env) ? env : path.join(env, exe);
     if (existsSync(candidate)) return candidate;
   }
+  for (const cgt of c2000CgtCandidates()) {
+    const candidate = path.join(cgt, 'bin', exe);
+    if (existsSync(candidate)) return candidate;
+  }
   const roots = [...tiCompilerRoots(), 'C:\\ti\\c2000'];
   for (const root of roots) {
     let entries;
@@ -300,6 +309,35 @@ async function resolveHex2000(): Promise<string> {
     }
   }
   return '';
+}
+
+/** contrib/.../c28x_coff_to_elf.py and the TI tools it needs, next to the resolved hex2000. */
+function resolveC28xElfConverter(hex2000Path: string): { python: string; script: string; ofd2000: string; nm2000: string } | undefined {
+  const script = path.join(repositoryRoot, 'contrib', 'c28x_c2prog_interop', 'scripts', 'c28x_coff_to_elf.py');
+  if (!hex2000Path || !existsSync(script)) return undefined;
+  const exe = process.platform === 'win32' ? '.exe' : '';
+  const bin = path.dirname(hex2000Path);
+  const ofd2000 = path.join(bin, `ofd2000${exe}`);
+  const nm2000 = path.join(bin, `nm2000${exe}`);
+  if (!existsSync(ofd2000) || !existsSync(nm2000)) return undefined;
+  const python = process.env.C28X_ELF_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+  const slash = (p: string) => p.split(path.sep).join('/');
+  return { python, script: slash(script), ofd2000: slash(ofd2000), nm2000: slash(nm2000) };
+}
+
+/** TI COFF (version 2 magic 0xC2 0x00), the default of older C2000 projects; GDB needs ELF. */
+async function isTiCoff(file: string | undefined): Promise<boolean> {
+  if (!file) return false;
+  try {
+    const handle = await fs.open(file, 'r');
+    try {
+      const head = Buffer.alloc(2);
+      await handle.read(head, 0, 2, 0);
+      return head[0] === 0xc2 && head[1] === 0x00;
+    } finally { await handle.close(); }
+  } catch {
+    return /\.out$/i.test(file);          // not built yet: a .out is COFF unless the project asks for EABI
+  }
 }
 
 async function resolveSvdPath(svdDir: string, mapping: CcsDeviceMapping): Promise<string> {
@@ -477,8 +515,19 @@ export async function generateCcsVscodeSetup(request: CcsGenerateRequest): Promi
       svdPath: await resolveSvdPath(svdDir, mapping),
       hex2000Path: mapping.family === 'c2000' ? hex2000Path : undefined,
       liveWatch: request.liveWatch,
-      gdbPort: request.gdbPort
+      gdbPort: request.gdbPort,
+      build: resolveBuildInvocation()
     };
+    let debugElfRel: string | undefined;
+    if (mapping.family === 'c2000' && elfAbs && await isTiCoff(elfAbs)) {
+      const converter = resolveC28xElfConverter(hex2000Path);
+      if (converter) {
+        debugElfRel = toExpr(projectRoot, elfAbs.replace(/\.out$/i, '') + '.gdb.elf');
+        options.gdbElf = { elfRel: debugElfRel, ...converter };
+      } else {
+        warnings.push(`${name}: ${path.basename(elfAbs)} is TI COFF, which GDB cannot read, and c28x_coff_to_elf.py or ofd2000/nm2000 was not found; debug sessions get no symbols`);
+      }
+    }
     if (mapping.svdCandidates.length && !options.svdPath) {
       warnings.push(`${name}: no SVD found for ${device} under ${svdDir}`);
     }
@@ -496,7 +545,8 @@ export async function generateCcsVscodeSetup(request: CcsGenerateRequest): Promi
         speedKHz: targetConfig?.speedKHz ?? (mapping.defaultSpeedKHz || undefined),
         elfRel: elfExpr,
         hexRel: hexExpr,
-        artifactsFound: report.artifactsFound
+        artifactsFound: report.artifactsFound,
+        build: { name, kind: 'ccs', projectDir: project.dir, config: buildConfig?.name }
       },
       options,
       report
@@ -508,6 +558,8 @@ export async function generateCcsVscodeSetup(request: CcsGenerateRequest): Promi
       family: mapping.family === 'arm' ? 'cortex-m' : mapping.family === 'c2000' ? 'c2000' : 'other',
       elfAbs,
       elfRel: elfExpr,
+      debugElfRel,
+      preLaunchTask: debugElfRel ? `GDB ELF: ${name}` : undefined,
       hexAbs,
       gdbBinDir,
       gdbExeName: mapping.gdbExe,
@@ -540,6 +592,9 @@ export async function generateCcsVscodeSetup(request: CcsGenerateRequest): Promi
     launchConfigs.push(...ccsLaunchConfigurations(spec, options, targetCfg));
     const hex = ccsHexTask(spec, options);
     if (hex) taskConfigs.push(hex);
+    const gdbElf = ccsGdbElfTask(spec, options);
+    if (gdbElf) taskConfigs.push(gdbElf);
+    taskConfigs.push(...ccsDebugPreparation(spec, options).tasks);
     taskConfigs.push(ccsFlashTask(spec, options, targetCfg));
 
     if (!spec.interfacePath) allWarnings.push(`${spec.name}: no interface cfg resolved; edit ${targetCfg}`);

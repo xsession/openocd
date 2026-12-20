@@ -11,6 +11,7 @@
 // and -c before -f in the task); the cfg turns it into `adapter serial`.
 
 import type { CcsSetupReport, CcsTargetReport } from './ccsSetup';
+import { buildTaskLabel, debugPreparation, type BuildInvocation, type BuildTarget } from './buildTask';
 
 export interface Stm32TargetSpec {
   name: string;
@@ -23,9 +24,13 @@ export interface Stm32TargetSpec {
   elfRel: string;
   /** Flash image expression (the ELF unless a .hex/.bin was chosen). */
   imageRel: string;
+  /** The project to build before each debug session (shared/buildTask.ts). */
+  build?: BuildTarget;
 }
 
 export interface Stm32SetupOptions {
+  /** How to start the project build (server/buildInvocation.ts); none: launches do not build first. */
+  build?: BuildInvocation;
   openocdPath: string;
   scriptRoot: string;
   /** Directory of arm-none-eabi-gdb ('' = PATH). */
@@ -90,11 +95,14 @@ export function stm32LaunchConfigurations(target: Stm32TargetSpec, options: Stm3
   if (options.svdPath) common.svdFile = options.svdPath;
   if (options.liveWatch) common.liveWatch = { enabled: true, samplesPerSecond: 4 };
 
+  const before = stm32DebugPreparation(target, options).preLaunchTask;
   const launch = {
     name: `${target.name}: ${target.device ?? 'STM32'} ST-LINK (OpenOCD)`,
     request: 'launch',
     ...common,
-    runToEntryPoint: 'main'
+    runToEntryPoint: 'main',
+    // cortex-debug loads the ELF into flash on launch: build it first
+    ...(before ? { preLaunchTask: before } : {})
   };
   // Attach without flashing; cortex-debug starts its own OpenOCD for it too (examples/st).
   const attach = {
@@ -119,6 +127,11 @@ export function stm32LaunchConfigurations(target: Stm32TargetSpec, options: Stm3
   return [launch, attach, external];
 }
 
+/** The build task a launch runs first (none when no build command or project is known). */
+export function stm32DebugPreparation(target: Stm32TargetSpec, options: Stm32SetupOptions): { preLaunchTask?: string; tasks: object[] } {
+  return debugPreparation(target.build, options.build, []);
+}
+
 export function stm32FlashTask(target: Stm32TargetSpec, options: Stm32SetupOptions, cfgPath: string): object {
   const pre = preConfig(options).flatMap(command => ['-c', command]);
   return {
@@ -132,6 +145,7 @@ export function stm32FlashTask(target: Stm32TargetSpec, options: Stm32SetupOptio
       // Tcl braces keep Windows backslashes literal.
       '-c', `program {${target.imageRel}} verify reset exit`
     ],
+    ...(target.build && options.build ? { dependsOn: [buildTaskLabel(target.name)] } : {}),
     group: 'build',
     presentation: { reveal: 'always', panel: 'dedicated', clear: true },
     problemMatcher: []
@@ -160,6 +174,8 @@ export interface Stm32GenerateRequest {
   /** Folder with STM32 SVD files (default $STM32_SVD_DIR). */
   svdDir?: string;
   speedKHz?: number;
+  /** Also write embeddyn Renode sessions (.vscode/renode/*.resc + attach config) for devices with a profile. */
+  renode?: boolean;
 }
 
 /** Same shape as the CCS report, so the page lists and launches both alike (family 'arm'). */

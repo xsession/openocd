@@ -8,13 +8,14 @@
 //   MPLAB X MCC/Melody pin_manager / pins + PPS + config bits  exact for PPS and Pin Module pins, approximate otherwise
 //           plain TRIS/LAT/ANSEL/ODC/CNPU/PPS init code          approximate
 //   CCS    SysConfig .syscfg (MSPM0, C2000)                    exact
-//           C2000 GpioCtrlRegs / GPIO_setPinConfig code          scan only (no C2000 board package in pin_configurator)
+//           C2000 GpioCtrlRegs / GPIO_setPinConfig code          exact once the board exists (made from the data sheet)
 //
 // The project format is pin_configurator's .zpinproj (src/project_model.py): pin_states keyed by package pin number,
 // each { af: <alt function of the board pin>, props: { bias_pull_up, bias_pull_down, drive_open_drain, input_enable },
 // custom_name }, periph_states { <peripheral>: true }. What the format cannot hold (clock settings, configuration
 // bits, GPIO speed/level, pins without a matching function) goes to tabs.project_import, which pin_configurator keeps.
 
+import type { SystemSettings } from './systemSettings';
 import { parseIoc, stm32Line, type IocModel } from './stm32';
 
 export type PinMode = 'gpio-out' | 'gpio-in' | 'analog' | 'af' | 'exti';
@@ -57,6 +58,8 @@ export interface PinScan {
   peripherals: string[];
   clock: Record<string, string>;
   configBits: Record<string, string>;
+  /** Clock, watchdog, configuration bits and linker memory regions with where each was found (tabs.system). */
+  system?: SystemSettings;
   notes: string[];
 }
 
@@ -135,6 +138,21 @@ export function scanIoc(text: string, sourceName = 'project.ioc'): PinScan {
 
 /* ---------------- Microchip MCC / init code ---------------- */
 
+/** A bit mask written as literals and (1u << n) terms joined by |: '(1u << 5) | 0x40' -> 0x60. */
+function parseBitMask(expr: string): number | undefined {
+  let mask = 0;
+  const body = expr.replace(/^\s*\((.*)\)\s*$/s, '$1');
+  for (const raw of body.split('|')) {
+    const term = raw.trim().replace(/^\((.*)\)$/s, '$1').trim();
+    const shift = /^(?:0x)?([0-9a-f]+)[uUlL]*\s*<<\s*(\d+)$/i.exec(term);
+    if (shift) { mask |= Number.parseInt(shift[1], /^0x/i.test(term) ? 16 : 10) << Number(shift[2]); continue; }
+    const literal = parseLiteral(term);
+    if (literal === undefined) return undefined;
+    mask |= literal;
+  }
+  return mask & 0xffff;
+}
+
 function parseLiteral(text: string): number | undefined {
   const cleaned = text.trim().replace(/^\(\s*\w+\s*\)\s*/, '').replace(/[uUlL]+$/, '').trim();
   if (/^0x[0-9a-f]+$/i.test(cleaned)) return parseInt(cleaned.slice(2), 16);
@@ -161,6 +179,118 @@ function stripComments(text: string): string {
   return text
     .replace(/\/\*[\s\S]*?\*\//g, match => match.replace(/[^\n]/g, ' '))
     .replace(/\/\/[^\n]*/g, match => ' '.repeat(match.length));
+}
+
+const blank = (text: string) => text.replace(/[^\n]/g, ' ');
+
+/**
+ * Blank the code the preprocessor drops when that is plain to see: `#if NAME` / `#ifdef` / `#ifndef` / `#else` /
+ * `#elif` / `#endif` on a 0/1 literal or a `#define NAME <literal>` from the given sources (TI's examples switch
+ * their variants this way). A condition it cannot work out keeps both branches. Line numbers are kept.
+ */
+export function dropDisabledCode(text: string, defines: Map<string, number | true>): string {
+  const lines = text.split('\n');
+  type Frame = { parentOn: boolean; taken: boolean; on: boolean; known: boolean };
+  const stack: Frame[] = [];
+  const active = () => stack.every(f => f.on);
+  const evaluate = (expr: string): boolean | undefined => {
+    const e = expr.trim();
+    let m = /^defined\s*\(?\s*(\w+)\s*\)?$/.exec(e);
+    if (m) return defines.has(m[1]) ? true : undefined;
+    m = /^!\s*defined\s*\(?\s*(\w+)\s*\)?$/.exec(e);
+    if (m) return defines.has(m[1]) ? false : undefined;
+    if (/^\d+$/.test(e)) return Number(e) !== 0;
+    m = /^(!?)\s*(\w+)$/.exec(e);
+    if (m && defines.has(m[2])) {
+      const value = defines.get(m[2]);
+      const truth = value === true ? true : value !== 0;
+      return m[1] ? !truth : truth;
+    }
+    return undefined;
+  };
+  return lines.map(line => {
+    const d = /^\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b(.*)$/.exec(line);
+    if (d) {
+      const [, kind, rest] = d;
+      if (kind === 'if' || kind === 'ifdef' || kind === 'ifndef') {
+        const name = rest.trim().split(/\s+/)[0];
+        const truth = kind === 'if' ? evaluate(rest) : defines.has(name) ? kind === 'ifdef' : undefined;
+        stack.push({ parentOn: active(), taken: truth === true, on: truth !== false, known: truth !== undefined });
+      } else if (kind === 'elif' && stack.length) {
+        const top = stack[stack.length - 1];
+        const truth = evaluate(rest);
+        top.on = !(top.known && top.taken) && truth !== false;
+        top.known = top.known && truth !== undefined;
+        top.taken = top.taken || truth === true;
+      } else if (kind === 'else' && stack.length) {
+        const top = stack[stack.length - 1];
+        top.on = !(top.known && top.taken);
+      } else if (kind === 'endif') stack.pop();
+      return line;
+    }
+    return active() ? line : blank(line);
+  }).join('\n');
+}
+
+/** `#define NAME <integer>` and bare `#define NAME` from sources (comments already stripped). */
+function literalDefines(texts: string[]): Map<string, number | true> {
+  const defines = new Map<string, number | true>();
+  for (const text of texts) {
+    for (const m of text.matchAll(/^\s*#\s*define\s+(\w+)(?:[ \t]+(\S[^\n]*))?$/gm)) {
+      if (m[2] === undefined) { defines.set(m[1], true); continue; }
+      const value = parseLiteral(m[2].trim().replace(/^\((.*)\)$/, '$1'));
+      if (value !== undefined) defines.set(m[1], value);
+    }
+  }
+  return defines;
+}
+
+/**
+ * Blank the bodies of functions no code calls or names (a variant the build does not use, like TI's
+ * Gpio_setup2 next to Gpio_setup1). `main`, ISRs and anything named elsewhere (prototype aside) stay;
+ * nothing is dropped unless `main` is among the sources.
+ */
+export function dropUncalledFunctions(texts: string[]): string[] {
+  const bodies: Array<{ file: number; name: string; start: number; end: number }> = [];
+  texts.forEach((text, file) => {
+    // `void name(args) {`, also TI's style with the type and the brace on lines of their own
+    for (const m of text.matchAll(/^[ \t]*(?:[A-Za-z_][\w \t*]*?\s+\**)?([A-Za-z_]\w*)[ \t]*\([^;{)]*\)\s*\{/gm)) {
+      const name = m[1];
+      if (['if', 'for', 'while', 'switch', 'return', 'sizeof'].includes(name)) continue;
+      let depth = 0, end = -1;
+      for (let i = m.index! + m[0].length - 1; i < text.length; i++) {
+        const c = text[i];
+        if (c === '{') depth++;
+        else if (c === '}' && --depth === 0) { end = i + 1; break; }
+      }
+      if (end > 0) bodies.push({ file, name, start: m.index!, end });
+    }
+  });
+  const out = [...texts];
+  // without main the callers may sit in files not scanned (InitGpio() called from the user's main.c): keep all
+  if (!bodies.some(body => body.name === 'main')) return out;
+  for (const body of bodies) {
+    if (body.name === 'main' || /isr|interrupt|handler/i.test(body.name)) continue;
+    const word = new RegExp(`\\b${body.name}\\b`, 'g');
+    let used = false;
+    texts.forEach((text, file) => {
+      for (const m of text.matchAll(word)) {
+        if (file === body.file && m.index! >= body.start && m.index! < body.end) continue; // its own definition
+        const lineStart = text.lastIndexOf('\n', m.index!) + 1;
+        const lineEnd = text.indexOf('\n', m.index!);
+        const line = text.slice(lineStart, lineEnd < 0 ? undefined : lineEnd);
+        // a prototype (`void Gpio_setup2(void);`), not a call (`Gpio_setup2();`, `return f();`)
+        if (/^\s*(?:extern\s+|static\s+)?[A-Za-z_][\w \t]*?[ \t*]+\**\w+\s*\([^)]*\)\s*;\s*$/.test(line) && !/=|\breturn\b/.test(line)) continue;
+        used = true;
+        break;
+      }
+    });
+    if (!used) {
+      const text = out[body.file];
+      out[body.file] = text.slice(0, body.start) + blank(text.slice(body.start, body.end)) + text.slice(body.end);
+    }
+  }
+  return out;
 }
 
 const PERIPHERAL_FILE_RE = /^(uart|eusart|usart|spi|i2c|tmr|oc|ic|ccp|sccp|mccp|can|ecan|qei|pwm|mcpwm|adc|cmp|dac)(\d*)\.c$/i;
@@ -224,6 +354,14 @@ export function scanMicrochipSources(files: SourceFile[], device?: string): PinS
     for (const m of text.matchAll(/\b_(TRIS|LAT|ODC|ANS|CNPU|CNPD)([A-K])(\d+)\s*=\s*([01])\s*;/g)) {
       setBits(REG_KIND[m[1]], m[2], Number(m[4]) << Number(m[3]), 1 << Number(m[3]), false, at(m.index!));
     }
+    // TRISB &= ~(1u << 5);  TRISB |= (1u << 11) | 0x0004;  (what the write-back emits, and common hand-written init)
+    for (const m of text.matchAll(/\b(TRIS|LAT|ODCON|ODC|ANSEL|ANS|CNPU|CNPD|WPU)([A-K])\s*(\|=|&=)\s*([^;]+);/g)) {
+      const clear = m[3] === '&=';
+      const expr = m[4].trim();
+      if (clear !== expr.startsWith('~')) continue;
+      const mask = parseBitMask(clear ? expr.slice(1) : expr);
+      if (mask !== undefined && mask !== 0) setBits(REG_KIND[m[1]], m[2], clear ? 0 : mask, mask, false, at(m.index!));
+    }
     // dsPIC30F/33F, PIC24F: ADPCFG / AD1PCFG(L/H): bit n = 0 makes ANn analog.
     for (const m of text.matchAll(/\b(AD1PCFGL|AD1PCFGH|AD1PCFG|ADPCFG|AD2PCFGL)\s*=\s*([^;=]+);/g)) {
       const value = parseLiteral(m[2]);
@@ -271,7 +409,8 @@ export function scanMicrochipSources(files: SourceFile[], device?: string): PinS
       if (!hit) continue;
       const groups = hit.slice(1).filter(Boolean);
       const pin = `R${groups[0]}${groups[1]}`;
-      const label = /^IO_R[A-K]\d+$/.test(m[1]) ? undefined : m[1];
+      // MCC's IO_<name>_SetHigh(): the pin's name is <name> (IO_RB5 is no name at all).
+      const label = /^IO_R[A-K]\d+$/.test(m[1]) ? undefined : m[1].replace(/^IO_/, '');
       const entry = pinModule.get(pin) ?? { source: at(m.index!) };
       if (label) entry.label ??= label;
       if (m[2] === 'SetAnalogMode') entry.analogCapable = true;
@@ -474,8 +613,13 @@ export function scanC2000Gpio(files: SourceFile[], device?: string): PinScan {
     if (!pin) { pin = { pin: `GPIO${n}`, mode: 'gpio-in', source }; pins.set(n, pin); }
     return pin;
   };
-  for (const file of files.filter(f => /\.(c|h)$/i.test(f.path))) {
-    const text = stripComments(file.text);
+  const sources = files.filter(f => /\.(c|h)$/i.test(f.path));
+  // only the code that is built and called: #if-disabled variants and functions nothing calls are left out
+  const stripped = sources.map(f => stripComments(f.text));
+  const defines = literalDefines(stripped);
+  const live = dropUncalledFunctions(stripped.map(text => dropDisabledCode(text, defines)));
+  sources.forEach((file, index) => {
+    const text = live[index];
     const at = (index: number) => `${file.path}:${lineOf(file.text, index)}`;
     // Bit-field style: GpioCtrlRegs.GPAMUX2.bit.GPIO28 = 1; GPADIR / GPAPUD / GPAGMUX.
     for (const m of text.matchAll(/GpioCtrlRegs\.GP([A-H])(MUX[12]|GMUX[12]|DIR|PUD|ODR|INV)\.bit\.GPIO(\d+)\s*=\s*([^;]+);/g)) {
@@ -485,8 +629,11 @@ export function scanC2000Gpio(files: SourceFile[], device?: string): PinScan {
       if (value === undefined) { unresolved.add(m[4].trim()); continue; }
       if (/^G?MUX/.test(m[2])) {
         const key = m[2].startsWith('G') ? 'gmux' : 'mux';
-        pin.signal = `${pin.signal ?? ''}${pin.signal ? ' ' : ''}${key}=${value}`;
-        if (value !== 0) pin.mode = 'af';
+        // a later write to the same field wins (code often sets a pin more than once)
+        const rest = (pin.signal ?? '').split(' ').filter(part => part && !part.startsWith(`${key}=`));
+        pin.signal = [...rest, `${key}=${value}`].join(' ');
+        if (/(?:^|\s)g?mux=[1-9]/.test(pin.signal)) pin.mode = 'af';
+        else if (pin.mode === 'af') pin.mode = 'gpio-in';
       } else if (m[2] === 'DIR') {
         if (pin.mode !== 'af') pin.mode = value ? 'gpio-out' : 'gpio-in';
       } else if (m[2] === 'PUD') {
@@ -515,7 +662,7 @@ export function scanC2000Gpio(files: SourceFile[], device?: string): PinScan {
       if (/PULLUP/.test(m[2])) pin.pull = 'up';
       if (/OD\b/.test(m[2])) pin.openDrain = true;
     }
-  }
+  });
   if (unresolved.size) notes.push(`not resolved (macros or variables, not literals): ${[...unresolved].slice(0, 8).join(', ')}${unresolved.size > 8 ? ', ...' : ''}`);
   const scanned = [...pins.values()];
   if (scanned.some(p => /mux=/.test(p.signal ?? ''))) notes.push('GPxMUX values need the device\'s mux table to name the function; shown as mux=<n>');
@@ -704,6 +851,13 @@ function chooseAf(pin: PcPin, scanned: ScannedPin): { af?: PcAltFunction; exact:
     return gpio ? { af: gpio, exact: false, note: 'external interrupt (EXTI) line: kept as GPIO, the interrupt mode is in tabs.project_import' } : { exact: false };
   }
   const signal = scanned.signal ?? '';
+  const muxValue = /(?:^|\s)mux=(\d+)/.exec(signal);
+  if (muxValue) {
+    const gmux = /gmux=(\d+)/.exec(signal);
+    const position = (gmux ? Number(gmux[1]) * 4 : 0) + Number(muxValue[1]);
+    const af = afs.find(a => a.function_id === position);
+    return af ? { af, exact: true } : { exact: false, note: `mux position ${position} has no function on this pin in pin_configurator's table` };
+  }
   const variants = [signal, signal.replace(/^SYS_/, ''), signal.replace(/^S_/, ''), signal.replace('.', '_')].filter(Boolean).map(norm);
   const byName = afs.find(a => variants.includes(norm(a.name)));
   if (byName) return { af: byName, exact: true };
@@ -741,6 +895,7 @@ export function buildPinConfigProject(scan: PinScan, board: PcBoard, boardId: st
   const boardPeripherals = new Set(board.peripherals.map(p => p.name));
   let droppedImplicit = 0;
   const detail: Array<Record<string, unknown>> = [];
+  const implicitRows = new Set<PinRow>();   // pins known only from TRIS/LAT bits
 
   for (const scanned of scan.pins) {
     const pin = findBoardPin(board, scanned);
@@ -778,12 +933,22 @@ export function buildPinConfigProject(scan: PinScan, board: PcBoard, boardId: st
     if (scanned.mode === 'gpio-in' || scanned.mode === 'exti') state.props.input_enable = true;
     states[key] = state;
     if (choice.af) periph.add(choice.af.peripheral);
+    if (scanned.implicit) implicitRows.add(row);
     rows.push(row);
     detail.push({
       pin: pin.name, number: pin.number, mode: scanned.mode, signal: scanned.signal, label: scanned.label,
       level: scanned.level, speed: scanned.speed, locked: scanned.locked, pps: scanned.pps, source: scanned.source,
       function: choice.af?.name ?? null
     });
+  }
+
+  // A pin known only from its TRIS bit that a peripheral (PPS, a module) also claims is that peripheral's pin:
+  // a PPS output clears TRIS too, so RB10 would otherwise show as gpio-out and U1TX.
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i];
+    if (!implicitRows.has(row) || row.boardPin === undefined) continue;
+    const winner = owner.get(row.boardPin)?.row;
+    if (winner && winner !== row) rows.splice(i, 1);
   }
 
   for (const name of scan.peripherals) if (boardPeripherals.has(name)) periph.add(name);
@@ -830,7 +995,6 @@ export function buildPinConfigProject(scan: PinScan, board: PcBoard, boardId: st
     periph_core_states: {},
     external_device_states: {},
     protocol_editor: {},
-    lvgl_layout: {},
     generated_overlay: '',
     generated_conf: '',
     generated_fragments: {},
@@ -839,7 +1003,6 @@ export function buildPinConfigProject(scan: PinScan, board: PcBoard, boardId: st
     mcu_jobs: [],
     mcu_selected: '',
     arduino_workspace: {},
-    chsm_workspace: {},
     tabs: {
       project_import: {
         tool: options.tool ?? 'OpenOCD Studio',
@@ -858,7 +1021,9 @@ export function buildPinConfigProject(scan: PinScan, board: PcBoard, boardId: st
         unmatched: rows.filter(r => r.status === 'unmatched'),
         counts,
         notes
-      }
+      },
+      // pin_configurator's System tab edits these; the write-back puts them back where they were read
+      ...(scan.system ? { system: scan.system } : {})
     }
   };
   return { boardId, document, rows, counts, enabledPeripherals: Object.keys(periphStates), notes };
@@ -876,6 +1041,25 @@ export interface PinConfigRequest {
   write?: boolean;
   /** Board to use instead of the automatic match. */
   boardId?: string;
+  /**
+   * When pin_configurator has no board for the device: download its data sheet, parse it with pin_configurator's
+   * parser and generate the board (default true). Off: report what is missing.
+   */
+  fetchDatasheet?: boolean;
+  /** A data sheet PDF already on this computer, used instead of downloading one. */
+  datasheetPdf?: string;
+}
+
+/** What the data sheet step did (bridge `fetch`). */
+export interface DatasheetFetch {
+  part: string;
+  vendor?: string;
+  pdf?: string;
+  message?: string;
+  parsed?: { soc: string; packages: Array<{ name: string; pins: number }>; muxPins: number };
+  boards?: Array<{ id: string; package: string; pin_count: number }>;
+  folder?: string;
+  error?: string;
 }
 
 export interface PinConfigReport {
@@ -890,5 +1074,7 @@ export interface PinConfigReport {
   written: boolean;
   /** Where pin_configurator was found, and how it would be started. */
   pinConfigurator: { home?: string; python?: string; error?: string };
+  /** Set when the device's data sheet was downloaded and turned into a board. */
+  datasheet?: DatasheetFetch;
   notes: string[];
 }

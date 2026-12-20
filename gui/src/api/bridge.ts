@@ -1,5 +1,6 @@
 import type { ChipIdentity } from '../../shared/identify';
 import type { PinConfigReport, PinConfigRequest } from '../../shared/pinconfig';
+import type { PinExportReport, PinExportRequest } from '../../shared/pinconfigExport';
 import type { VscodeOpenResult, VscodeStatus } from '../../shared/vscodeExtensions';
 import type { BridgeStatus, ClientMessage, ConfigCatalog, DetectedAdapter, DirListing, DirListingRequest, ProjectImportResult, ProjectKind, ServerMessage, VscodeGeneratePayload, VscodeSetupPayload } from '../../shared/protocol';
 
@@ -233,6 +234,27 @@ export class OpenOcdBridge {
     return response.result;
   }
 
+  /** Settings kept between runs in the server's state file (server/state.ts). */
+  async getState(): Promise<Record<string, unknown>> {
+    const response = await this.request<Extract<ServerMessage, { type: 'state' }>>({ type: 'getState', id: this.id() }, 10000);
+    return response.state;
+  }
+
+  async setState(key: string, value: unknown): Promise<void> {
+    await this.request<Extract<ServerMessage, { type: 'state' }>>({ type: 'setState', id: this.id(), key, value }, 10000);
+  }
+
+  /** Compile and link a CCS project like CCS's managed build (C2000 for now). */
+  /** Output lines arrive as 'vscodeLog' events with jobId while it builds. */
+  async buildCcsProject(projectDir: string, config?: string, timeoutMs = 600000, jobId?: string, kind: 'ccs' | 'stm32' | 'mplabx' = 'ccs') {
+    const response = await this.request<Extract<ServerMessage, { type: 'ccsProjectBuilt' }>>(
+      { type: 'buildCcsProject', id: this.id(), projectDir, config, jobId, kind },
+      timeoutMs
+    );
+    if (!response.result) throw new Error(response.error ?? 'Build failed');
+    return response.result;
+  }
+
   async generateVscodeSetup(kind: ProjectKind, request: VscodeGeneratePayload, timeoutMs = 60000): Promise<VscodeSetupPayload> {
     const response = await this.request<Extract<ServerMessage, { type: 'vscodeSetup' }>>(
       { type: 'generateVscode', id: this.id(), kind, request },
@@ -243,12 +265,23 @@ export class OpenOcdBridge {
   }
 
   /** Scan an imported project's pin setup, match a pin_configurator board and (write: true) write pin_config.zpinproj. */
-  async makePinConfig(request: PinConfigRequest, timeoutMs = 120000): Promise<PinConfigReport> {
+  /** Up to 15 minutes: a device pin_configurator lacks has its data sheet downloaded and parsed first. */
+  async makePinConfig(request: PinConfigRequest, timeoutMs = 15 * 60000): Promise<PinConfigReport> {
     const response = await this.request<Extract<ServerMessage, { type: 'pinConfig' }>>(
       { type: 'makePinConfig', id: this.id(), request },
       timeoutMs
     );
     if (!response.report) throw new Error(response.error ?? 'Pin configurator project failed');
+    return response.report;
+  }
+
+  /** Write a pin_configurator project back into its firmware project, or into a new one (request.mode 'new'). */
+  async exportPinConfig(request: PinExportRequest, timeoutMs = 180000): Promise<PinExportReport> {
+    const response = await this.request<Extract<ServerMessage, { type: 'pinConfigExported' }>>(
+      { type: 'exportPinConfig', id: this.id(), request },
+      timeoutMs
+    );
+    if (!response.report) throw new Error(response.error ?? 'Writing back from pin_configurator failed');
     return response.report;
   }
 

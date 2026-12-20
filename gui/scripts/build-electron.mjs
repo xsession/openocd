@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { mkdir, rm } from 'node:fs/promises';
+import { copyFile, mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -35,3 +35,16 @@ await build({
     js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);"
   }
 });
+
+// the build the generated VS Code "Build: <project>" task runs before a debug session (server/buildInvocation.ts)
+await build({
+  ...shared,
+  entryPoints: [path.join(root, 'server/buildCli.ts')],
+  outfile: path.join(outdir, 'build.mjs'),
+  banner: {
+    js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);"
+  }
+});
+
+// the pin configurator bridge runs as a Python script next to server.mjs (server/pinconfig.ts)
+await copyFile(path.join(root, 'server', 'pinconfig_bridge.py'), path.join(outdir, 'pinconfig_bridge.py'));

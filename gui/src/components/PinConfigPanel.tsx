@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useOpenOcd } from '../state/OpenOcdContext';
 import type { PinConfigReport, ScanKind } from '../../shared/pinconfig';
+import type { PinExportReport } from '../../shared/pinconfigExport';
 import { Card, EmptyState, OutputPanel } from './common';
 
 export interface PinConfigProject {
@@ -25,12 +26,34 @@ export function PinConfigPanel({ kind, projects }: { kind: ScanKind; projects: P
   const [reports, setReports] = useState<Record<string, PinConfigReport>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [configurator, setConfigurator] = useState<{ url?: string; error?: string; busy?: boolean }>({});
+  const [fetchDatasheet, setFetchDatasheet] = useState(true);
+  const [exports, setExports] = useState<Record<string, PinExportReport>>({});
+  const [newDirs, setNewDirs] = useState<Record<string, string>>({});
+
+  const pinFile = (dir: string) => `${dir}${dir.includes('\\') && !dir.includes('/') ? '\\' : '/'}pin_config.zpinproj`;
+
+  /** pin_config.zpinproj (as pin_configurator saved it) back into this project, or into a new one. */
+  async function writeBack(project: PinConfigProject, mode: 'update' | 'new', write: boolean) {
+    const outDir = (newDirs[project.dir] ?? '').trim();
+    if (mode === 'new' && !outDir) { setErrors(current => ({ ...current, [project.dir]: 'Enter the folder for the new project first.' })); return; }
+    setBusy(`${project.dir}:back-${mode}-${write}`);
+    setErrors(current => ({ ...current, [project.dir]: '' }));
+    try {
+      const report = await bridge.exportPinConfig({ pinProject: pinFile(project.dir), kind, mode, projectDir: project.dir, outDir: mode === 'new' ? outDir : undefined, write });
+      setExports(current => ({ ...current, [project.dir]: report }));
+      if (write) addLog('info', `pin_configurator -> ${report.kind} (${report.mode}): ${report.files.map(f => `${f.path} ${f.action}`).join(', ')}`);
+    } catch (error) {
+      setErrors(current => ({ ...current, [project.dir]: error instanceof Error ? error.message : String(error) }));
+    } finally {
+      setBusy('');
+    }
+  }
 
   async function run(project: PinConfigProject, write: boolean) {
     setBusy(`${project.dir}:${write}`);
     setErrors(current => ({ ...current, [project.dir]: '' }));
     try {
-      const report = await bridge.makePinConfig({ kind, projectDir: project.dir, device: project.device, write });
+      const report = await bridge.makePinConfig({ kind, projectDir: project.dir, device: project.device, write, fetchDatasheet });
       setReports(current => ({ ...current, [project.dir]: report }));
       if (report.written) addLog('info', `pin_configurator project written: ${report.file} (${report.counts.exact} exact, ${report.counts.approximate} approximate, ${report.counts.unmatched} unmatched)`);
     } catch (error) {
@@ -53,7 +76,11 @@ export function PinConfigPanel({ kind, projects }: { kind: ScanKind; projects: P
   }
 
   return (
-    <Card title="Pin configurator project" subtitle="Scan the project's pin setup and write it as a pin_configurator project (pin_config.zpinproj)">
+    <Card title="Pin configurator project" subtitle="Scan the project's pin setup and write it as a pin_configurator project (pin_config.zpinproj); after editing it in pin_configurator, write it back">
+      <label className="check-row" style={{ fontSize: '0.74rem' }}>
+        <input type="checkbox" checked={fetchDatasheet} onChange={event => setFetchDatasheet(event.target.checked)} />
+        When pin_configurator does not know the chip, download its data sheet and make the board from it (pin_configurator's parser)
+      </label>
       {projects.length === 0 ? (
         <EmptyState title="No project selected">Import a folder and tick a project.</EmptyState>
       ) : projects.map(project => {
@@ -68,8 +95,30 @@ export function PinConfigPanel({ kind, projects }: { kind: ScanKind; projects: P
                 {busy === `${project.dir}:true` ? 'Writing…' : 'Make pin configurator project'}
               </button>
             </div>
+            {busy.startsWith(`${project.dir}:`) && <span className="muted" style={{ fontSize: '0.72rem' }}>{busy.includes(':back-')
+              ? 'Working… loading the board and writing the project files.'
+              : `Working… scanning the project${fetchDatasheet ? '; a chip pin_configurator does not know yet gets its data sheet downloaded and parsed first (up to a few minutes)' : ''}.`}</span>}
             {error && <span className="error-text">{error}</span>}
             {report && <PinConfigResult report={report} />}
+            <div className="button-row" style={{ fontSize: '0.74rem' }}>
+              <span className="muted" style={{ marginRight: 'auto' }} title={pinFile(project.dir)}>
+                From pin_config.zpinproj back to {kind === 'stm32' ? 'the .ioc (CubeMX regenerates the code)' : kind === 'ccs' ? 'pin_config_gpio.c/.h' : 'mcc_generated_files/system/pins.c/.h'}:
+              </span>
+              <button disabled={Boolean(busy)} onClick={() => void writeBack(project, 'update', false)} title="Show what would be written, change nothing">Preview</button>
+              <button className="primary" disabled={Boolean(busy)} onClick={() => void writeBack(project, 'update', true)}
+                title="Write the pins as pin_configurator has them into this project (a changed .ioc or configurations.xml is kept as .bak first)">
+                {busy === `${project.dir}:back-update-true` ? 'Writing…' : 'Write back to project'}
+              </button>
+            </div>
+            <div className="button-row" style={{ fontSize: '0.74rem' }}>
+              <input style={{ flex: 1, minWidth: 200 }} value={newDirs[project.dir] ?? ''} placeholder="folder for a new project"
+                onChange={event => { const value = event.target.value; setNewDirs(current => ({ ...current, [project.dir]: value })); }} />
+              <button disabled={Boolean(busy)} onClick={() => void writeBack(project, 'new', true)}
+                title={kind === 'stm32' ? 'A new .ioc there (from this project\'s .ioc, with the pins from pin_configurator)' : kind === 'ccs' ? 'pin_config_gpio.c/.h there' : 'A new MPLAB X project (.X) there, made by pin_configurator\'s generator'}>
+                {busy === `${project.dir}:back-new-true` ? 'Writing…' : 'New project from pins'}
+              </button>
+            </div>
+            {exports[project.dir] && <PinExportResult report={exports[project.dir]} />}
             {report?.written && (
               <div className="callout good" style={{ fontSize: '0.74rem' }}>
                 Written <span className="mono">{report.file}</span>. In pin_configurator use <b>Load Project File</b> with this path
@@ -104,6 +153,18 @@ function PinConfigResult({ report }: { report: PinConfigReport }) {
         {!covered && scan.pinCount > 0 && <div>The scan found {scan.pinCount} pin setting(s); nothing is written until pin_configurator has the device.</div>}
         {report.pinConfigurator.error && <div className="error-text">{report.pinConfigurator.error}</div>}
       </div>
+      {report.datasheet && (
+        <div className={`callout ${report.datasheet.error ? '' : 'good'}`} style={{ fontSize: '0.74rem' }}>
+          <b>Data sheet:</b>{' '}
+          {report.datasheet.error
+            ? <span className="error-text">{report.datasheet.error}</span>
+            : <>
+                <span className="mono">{report.datasheet.pdf}</span> → {report.datasheet.parsed?.packages.map(p => `${p.name} (${p.pins} pins)`).join(', ')},{' '}
+                {report.datasheet.parsed?.muxPins} pins with functions; boards <span className="mono">{report.datasheet.boards?.map(b => b.id).join(', ')}</span>
+                <div className="muted">Kept in <span className="mono">{report.datasheet.folder}</span> beside pin_configurator's own boards. Check the pin functions against the data sheet: they were read from its tables.</div>
+              </>}
+        </div>
+      )}
       {report.rows.length > 0 && (
         <div className="table-wrap" style={{ maxHeight: 260, overflow: 'auto' }}>
           <table>
@@ -124,6 +185,13 @@ function PinConfigResult({ report }: { report: PinConfigReport }) {
           </table>
         </div>
       )}
+      {scan.system && scan.system.items.length > 0 && (
+        <div className="muted" style={{ fontSize: '0.72rem', margin: '0.3rem 0' }}>
+          <b>System settings</b> (tabs.system; edit them in pin_configurator's System Configurator workspace):{' '}
+          {Object.entries(scan.system.items.reduce<Record<string, number>>((acc, i) => ({ ...acc, [i.group]: (acc[i.group] ?? 0) + 1 }), {})).map(([g, n]) => `${g} ${n}`).join(', ')}
+          {Object.keys(scan.system.derived).length > 0 && <> · {Object.entries(scan.system.derived).map(([k, v]) => `${k} ${v}`).join(' · ')}</>}
+        </div>
+      )}
       {(report.notes.length > 0 || Object.keys(scan.clock).length > 0 || Object.keys(scan.configBits).length > 0) && (
         <details>
           <summary className="muted" style={{ cursor: 'pointer', fontSize: '0.72rem' }}>Notes, clock and configuration bits (kept in tabs.project_import)</summary>
@@ -137,5 +205,24 @@ function PinConfigResult({ report }: { report: PinConfigReport }) {
         </details>
       )}
     </>
+  );
+}
+
+function PinExportResult({ report }: { report: PinExportReport }) {
+  return (
+    <div className={`callout ${report.files.some(f => f.action === 'written' || f.action === 'updated') ? 'good' : ''}`} style={{ fontSize: '0.74rem' }}>
+      <b>{report.mode === 'new' ? 'New project' : 'Write back'}</b> ({report.kind}, {report.device}, {report.pins} pins from {report.board}):
+      <OutputPanel output={[
+        ...report.files.map(f => `${f.action === 'preview' ? '~' : f.action === 'unchanged' ? '=' : '+'} ${f.path} (${f.action}, ${f.bytes} bytes${f.backup ? `; was kept as ${f.backup}` : ''})`),
+        ...(report.system ? [
+          `system settings: ${report.system.applied.length ? `${report.system.applied.length} changed` : 'none changed'}`,
+          ...report.system.applied.map(a => `  ${a}`),
+          ...Object.entries(report.system.derived).map(([k, v]) => `  ${k}: ${v}`)
+        ] : []),
+        ...report.warnings.map(w => `warn: ${w}`),
+        ...report.notes.map(n => `next: ${n}`),
+        ...report.files.filter(f => f.content).flatMap(f => ['', `----- ${f.path}`, f.content ?? ''])
+      ].join('\n')} />
+    </div>
   );
 }

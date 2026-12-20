@@ -12,7 +12,57 @@ Status (2026-12-07): verified on a dsPIC30F5011 with a PICkit 4 supplying 5 V:
 - the cortex-debug adapter: launch (programs the chip), breakpoint, scopes,
   watch, next, step out, pause, disconnect.
 
-The same tools also work against the Renode dsPIC30F5011 model.
+Re-checked on 2026-12-08 with a production application (about 40 C files,
+CANopen stack, XC16 v2.10 `-g -O1`, ELF of 0.7 MB) through
+`board/microchip/dspic30f5011-pickit4.cfg`:
+- pic30-elf-gdb: ICSP program and verify, reset halt, break at `main`,
+  breakpoints in a task function and in a leaf function (hit again on
+  continue), next, step, finish, backtrace, locals and arguments, globals
+  and struct members, writing a global, disassembly;
+- cortex-debug `"targetCore": "dspic"` (launch, OpenOCD started by the
+  adapter): run to `main`, source breakpoint, stack, scopes, watch,
+  disassembly in 4-byte words, next, step in, step out, continue, pause,
+  disconnect; with the default launch commands (`monitor reset halt`,
+  `load`) and with an ICSP `overrideLaunchCommands`.
+
+Large ELF files needed two GDB fixes (in embeddyn's binutils-gdb patches):
+XC16 marks its DWARF sections SHT_NOTE with one padding byte per byte, which
+BFD read past the end of the file while creating sections (the file then
+opened as generic `elf32-little`, without symbols), and GDB mapped sections
+over 16 KiB straight from the file, skipping the de-padding. C symbols carry
+XC16's leading underscore, now declared to BFD, so GDB finds `_name` for
+`name`.
+
+Breakpoints are restored to flash when GDB lets go of a running target (for
+example GDB killed while the program runs): the layer pauses the core,
+writes the original instruction back and resumes it. Before, the BREAK
+stayed in flash and the next session reported a duplicate breakpoint.
+
+The same tools also work against the Renode dsPIC30F5011 model; see
+[dsPIC in VS Code](../usage/vscode_dspic_cortex_debug_tools.md) for a
+walkthrough with screenshots.
+
+### Interrupt handlers
+
+Checked on 2026-12-08 with the same application. A breakpoint inside the
+Timer1 handler (`_T1Interrupt`, 250 µs period) stopped there 10 times out of
+10, at IPL 2. `bt` shows the code the interrupt broke into, and `stepi`
+over `retfie` lands on exactly that frame. `finish` out of the handler
+stops there too. This needed a fix to the pic30 unwinder: XC16 saves
+RCOUNT with `push 0x36` in an interrupt prologue, and the handler ends with
+`pop 0x36` and `retfie`. Before the fix, the unwinder stopped reading the
+prologue at that push and reported a bogus caller frame.
+
+Known limitation: do not put a breakpoint on the instruction after a
+`REPEAT`. This includes `finish` out of a handler that interrupted a
+`REPEAT` loop, for example `repeat w0; nop` in `__delay32`. `finish`
+stops on the repeated instruction. Continuing from there reset the chip
+once; another time it hung the probe, which then dropped off USB. Delete the
+breakpoint and use `stepi` past the loop, or set the breakpoint after it.
+
+The other handlers in that application never ran during the test. Their
+enable bits were off (IEC0 = 0x0088: only T1IE and T3IE were set, and
+T3CON had TON clear). The CAN handler needs traffic on the bus.
 
 ## Files
 
@@ -20,8 +70,12 @@ The same tools also work against the Renode dsPIC30F5011 model.
   access, and ICSP image programming.
 - `src/target/mchp_ri4_bridge.c`: dispatches to the dsPIC30F layer when the
   family is `DSPIC30F` or the processor name starts with `dsPIC30F`.
-- `examples/microchip/dspic30f5011-pickit4-debug.cfg`: OpenOCD config.
-- `examples/microchip/dspic30f5011-cortex-debug.launch.json`: VS Code.
+- `tcl/target/dspic30f-ri4.cfg`: any dsPIC30F, PICkit 4 or ICD 4;
+  `tcl/board/microchip/dspic30f5011-pickit4.cfg` and `-icd4.cfg`.
+- `examples/microchip/dspic30f5011-pickit4-debug.cfg`: OpenOCD config
+  (sources the PICkit 4 board file).
+- `examples/microchip/dspic30f5011-cortex-debug.launch.json`: VS Code,
+  with cortex-debug `"targetCore": "dspic"`.
 
 ## Protocol
 
@@ -121,8 +175,10 @@ Requirements on the firmware:
 
 - `WriteDataEEmem` (EEPROM data in the image): assumed 16-bit little-endian,
   like the configuration words, and verified by reading back.
-- Writing program memory from GDB (`load`, `set {int}`): uses
-  `WriteProgmemDE` panels, the same path as software breakpoints.
+- Writing changed program memory from GDB (`load`, `set {int}`): uses
+  `WriteProgmemDE` panels, the same path as software breakpoints. `load` of
+  an image that matches the flash ran on hardware; unchanged panels are
+  skipped.
 
 ## dsPIC33F
 

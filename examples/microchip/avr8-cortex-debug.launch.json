@@ -1,0 +1,26 @@
+{
+    // cortex-debug (xsession.cortex-debug, "targetCore": "custom") with OpenOCD's avr8 target.
+    // Copy into .vscode/launch.json and adjust the paths. NOT tested in VS Code or on hardware:
+    // see docs/targets/microchip_avr_support.md.
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "ATmega328P: Atmel-ICE (OpenOCD)",
+            "type": "cortex-debug",
+            "request": "launch",
+            "servertype": "openocd",
+            "targetCore": "custom",                                       // no Cortex-M extras
+            "cwd": "${workspaceFolder}",
+            "executable": "${workspaceFolder}/build/app.elf",             // avr-gcc -g
+            "gdbPath": "/path/to/avr-gdb",                                // version 12 or later
+            "objdumpPath": "/path/to/avr-objdump",
+            "serverpath": "/path/to/openocd",
+            "searchDir": ["/path/to/openocd-source/tcl"],
+            "openOCDPreConfigLaunchCommands": ["set AVR8_DEVICE ATmega328P"],
+            "configFiles": ["interface/microchip/avr8-edbg.cfg", "target/microchip/avr8.cfg"],
+            "overrideLaunchCommands": ["monitor reset halt", "load", "monitor reset halt"],
+            "overrideResetCommands": ["monitor reset halt"],
+            "runToEntryPoint": "main"
+        }
+    ]
+}

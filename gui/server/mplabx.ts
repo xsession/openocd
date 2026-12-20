@@ -37,6 +37,9 @@ import {
 } from '../shared/vscodeSetup';
 import { buildRenodeFileSet } from '../shared/renodeSetup';
 import { prepareRenodeSpecs, resolveRenode, type RenodeTargetInput } from './renode';
+import { xc16Bins } from './mplabxBuild';
+import { resolveBuildInvocation } from './buildInvocation';
+import { mplabxProjectFromImage } from '../shared/buildTask';
 
 const serverDir = path.dirname(fileURLToPath(import.meta.url));
 export const guiRoot = path.resolve(serverDir, '..');
@@ -169,9 +172,14 @@ export async function importMplabxProject(rootInput: string): Promise<MplabxImpo
   let workspaceFile: string | undefined;
   let entries = 0;
 
+  // The folder picked may be a project itself (Blink.X, or any folder with nbproject/configurations.xml).
+  const isProjectDir = /\.X$/i.test(path.basename(root))
+    || Boolean(await fs.stat(path.join(root, 'nbproject', 'configurations.xml')).catch(() => undefined));
+  if (isProjectDir) xdirs.push(root);
+
   // .X dirs are not descended into, so any ELF/HEX seen during the walk is a
   // loose artifact outside a project (dist/ trees are scanned per project).
-  const stack: Array<{ dir: string; depth: number }> = [{ dir: root, depth: 0 }];
+  const stack: Array<{ dir: string; depth: number }> = isProjectDir ? [] : [{ dir: root, depth: 0 }];
   while (stack.length && entries < MAX_WALK_ENTRIES) {
     const { dir, depth } = stack.pop()!;
     if (depth > MAX_WALK_DEPTH) continue;
@@ -389,7 +397,8 @@ function versionSortDesc(names: string[]): string[] {
 /** Locate xc16-bin2hex: env hints first, then the usual install roots, newest XC16 version wins. */
 async function resolveBin2Hex(): Promise<string> {
   const exe = process.platform === 'win32' ? 'xc16-bin2hex.exe' : 'xc16-bin2hex';
-  const envDirs = [process.env.XC16_TOOLCHAIN_PATH, process.env.XC16_BIN_DIR, process.env.XC16_ROOT && path.join(process.env.XC16_ROOT, 'bin')];
+  // the build's search first (XC16_BIN, XC16_PATH, PATH, installs), so the HEX and the build use the same XC16
+  const envDirs = [process.env.XC16_TOOLCHAIN_PATH, process.env.XC16_BIN_DIR, process.env.XC16_ROOT && path.join(process.env.XC16_ROOT, 'bin'), ...xc16Bins()];
   for (const dir of envDirs) {
     if (!dir) continue;
     const candidate = path.join(dir, exe);
@@ -498,7 +507,7 @@ export async function generateVscodeSetup(request: VscodeGenerateRequest): Promi
     warnings.push(`pic30-elf-gdb not found in ${gdbBinDir}; build it with tools/gdb-mcu/build.sh (TARGETS=pic30-elf) or point gdbBinDir at the install`);
   }
   if (!bin2hexPath) {
-    warnings.push('xc16-bin2hex not found; the Flash HEX task needs an XC16 installation (set XC16_TOOLCHAIN_PATH or install under Program Files/Microchip/xc16)');
+    warnings.push('xc16-bin2hex not found; the Flash HEX task needs an XC16 installation (set XC16_BIN to its bin folder or install under Program Files/Microchip/xc16)');
   }
 
   // Resolve per-device paths once per unique device.
@@ -557,14 +566,19 @@ export async function generateVscodeSetup(request: VscodeGenerateRequest): Promi
       (target.hexPath && existsSync(target.hexPath))
     );
     const slug = target.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    // the project to build before debugging: given by the page, else read from MPLAB X's output path
+    const fromImage = mplabxProjectFromImage(elfAbs);
+    const projectDir = target.projectDir || fromImage?.projectDir;
     specs.push({
       name: target.name,
       slug,
       device: target.device,
       elfRel,
       hexRel,
-      artifactsFound
+      artifactsFound,
+      ...(projectDir ? { build: { name: target.name, kind: 'mplabx' as const, projectDir, config: target.config || fromImage?.config } } : {})
     });
+    if (!projectDir) warnings.push(`${target.name}: project folder unknown; its debug launch does not build first`);
     renodeInputs.push({
       name: target.name,
       slug,
@@ -592,7 +606,8 @@ export async function generateVscodeSetup(request: VscodeGenerateRequest): Promi
     bin2hexPath,
     openocdPath,
     scriptRoot,
-    gdbPort: request.gdbPort
+    gdbPort: request.gdbPort,
+    build: resolveBuildInvocation()
   };
 
   // Group specs by device so each target gets its own scripts catalog, debug

@@ -21,6 +21,18 @@ import xml.etree.ElementTree as ET
 TI_BIN = Path(r'C:/ti/ccs2040/ccs/tools/compiler/ti-cgt-c2000_22.6.3.LTS/bin')
 LLVM_BIN = Path(r'C:/Program Files/LLVM/bin')
 
+
+def default_tool(env_dir, win_dir, names):
+    """First of NAMES found in $ENV_DIR/bin, on PATH, or in the Windows default."""
+    base = os.environ.get(env_dir)
+    for name in names:
+        if base and (Path(base) / 'bin' / name).exists():
+            return Path(base) / 'bin' / name
+        found = shutil.which(name)
+        if found:
+            return Path(found)
+    return win_dir / (names[0] + '.exe')
+
 DEBUG_SECTIONS = (
     '.debug_info', '.debug_abbrev', '.debug_line', '.debug_aranges',
     '.debug_pubnames', '.debug_pubtypes', '.debug_frame', '.debug_str',
@@ -55,6 +67,14 @@ def parse_nm(path):
             continue
         seen.add(name)
         rows.append((name, int(addr, 16), typ))
+    # COFF ABI C symbols carry a leading underscore that DWARF names omit.
+    # GDB finds variables without a DWARF location (extern declarations)
+    # through the ELF symbol of the bare C name, so add that alias too.
+    for name, value, typ in list(rows):
+        alias = name[1:]
+        if name.startswith('_') and alias and alias not in seen:
+            seen.add(alias)
+            rows.append((alias, value, typ))
     return rows
 
 
@@ -99,11 +119,12 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('coff', type=existing_file, help='input TI C28x COFF .out')
     ap.add_argument('output', type=Path, help='output compatibility-architecture ELF with DWARF sections')
-    ap.add_argument('--ofd2000', type=existing_file, default=TI_BIN / 'ofd2000.exe')
-    ap.add_argument('--nm2000', type=existing_file, default=TI_BIN / 'nm2000.exe')
-    ap.add_argument('--clang', type=existing_file, default=LLVM_BIN / 'clang.exe')
-    ap.add_argument('--ld-lld', type=existing_file, default=LLVM_BIN / 'ld.lld.exe')
-    ap.add_argument('--objcopy', type=existing_file, default=LLVM_BIN / 'llvm-objcopy.exe')
+    ap.add_argument('--ofd2000', type=existing_file, default=default_tool('C2000_CGT', TI_BIN, ['ofd2000']))
+    ap.add_argument('--nm2000', type=existing_file, default=default_tool('C2000_CGT', TI_BIN, ['nm2000']))
+    ap.add_argument('--clang', type=existing_file, default=default_tool('LLVM_DIR', LLVM_BIN, ['clang', 'clang-18', 'clang-14']))
+    ap.add_argument('--ld-lld', type=Path, default=default_tool('LLVM_DIR', LLVM_BIN, ['ld.lld', 'ld.lld-18', 'ld.lld-14']),
+                    help='linker; when missing the relocatable object is used, which GDB reads as well')
+    ap.add_argument('--objcopy', type=existing_file, default=default_tool('LLVM_DIR', LLVM_BIN, ['llvm-objcopy', 'llvm-objcopy-18', 'llvm-objcopy-14']))
     ap.add_argument('--elf-arch', choices=('riscv32', 'arm', 'i386'), default='riscv32',
                     help='GDB-compatible ELF architecture; riscv32 is preferred because it avoids ARM odd-address Thumb semantics and is less fragile than i386 prologue analysis')
     ap.add_argument('--keep-work', action='store_true')
@@ -127,8 +148,11 @@ def main():
         clang_extra = ['-mno-relax'] if args.elf_arch == 'riscv32' else []
         run([args.clang, '--target=' + clang_target] + clang_extra + ['-c', asm, '-o', obj])
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        run([args.ld_lld, '-m', ld_emulation, '-e', '__c28x_elf_stub', '-Ttext=0',
-             '-o', args.output, obj])
+        if args.ld_lld.exists():
+            run([args.ld_lld, '-m', ld_emulation, '-e', '__c28x_elf_stub', '-Ttext=0',
+                 '-o', args.output, obj])
+        else:
+            shutil.copyfile(obj, args.output)
         rsp = work / 'symbols.rsp'
         write_symbol_rsp(symbols, rsp)
         run([args.objcopy, '@' + str(rsp), args.output])

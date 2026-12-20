@@ -9,7 +9,7 @@ own the probe and target setup, then attach Cortex-Debug through
 
 | Target family | Cortex-Debug mode | Required GDB | SVD source |
 | --- | --- | --- | --- |
-| PIC/dsPIC through PICkit 4 RI4 | External attach | PIC/dsPIC-capable GDB | `svd/microchip/*.svd` |
+| dsPIC30F / dsPIC33F through PICkit 4 / ICD 4 RI4 | `targetCore: "dspic"`, managed OpenOCD or external attach | `pic30-elf-gdb` | `svd/microchip/*.svd` |
 | AVR through native OpenOCD target support | External attach | `avr-gdb` | Optional or none |
 | TI C2000 C28x | Managed OpenOCD wrapper or external attach | `gdb-multiarch` plus the RV32 compatibility proxy | `svd/ti/tms320f*.svd` |
 | Mixed or multi-core MCU | One external attach per OpenOCD GDB port | One GDB per core ISA | One SVD per core |
@@ -18,6 +18,10 @@ Cortex-Debug's built-in `openocd` server mode is still best for ordinary
 Cortex-M boards. Use `external` for PIC, AVR, C2000 and heterogeneous devices
 because those sessions need explicit GDB paths, OpenOCD target scripts, and
 sometimes non-ARM reset semantics.
+
+A screenshot walkthrough of a dsPIC session with the peripheral, memory and
+RTOS views, against the Renode dsPIC30F5011 model, is in
+[dsPIC in VS Code](vscode_dspic_cortex_debug_tools.md).
 
 ## Start OpenOCD First
 
@@ -111,12 +115,18 @@ automatic `monitor halt`/`reset halt` commands and the `arm-none-eabi` toolchain
 assumption from being applied to C2000 sessions, but it does not replace the
 required GDB compatibility proxy.
 
+`"targetCore": "dspic"` does the same for Microchip dsPIC, but needs no proxy:
+OpenOCD serves `pic30-elf-gdb` directly, so cortex-debug can start OpenOCD
+itself (`servertype: "openocd"`) with `board/microchip/dspic30f5011-pickit4.cfg`.
+See [dsPIC support](../targets/microchip_dspic_support.md).
+
 ## Extension Snippets
 
 The vendored Cortex-Debug package includes OpenOCD snippets for:
 
 - `Cortex Debug: OpenOCD External Generic MCU`
 - `Cortex Debug: OpenOCD PIC/dsPIC PICkit4`
+- `Cortex Debug: OpenOCD dsPIC PICkit4 (launch)`
 - `Cortex Debug: OpenOCD AVR`
 - `Cortex Debug: OpenOCD C2000`
 - `Cortex Debug: OpenOCD Multi-core attach`
@@ -141,8 +151,9 @@ Use `1` for byte-addressed targets such as ARM Cortex-M and AVR. The correct
 setting for a word-addressed target depends on the OpenOCD backend's remote
 address convention. The C28x backend accepts C28x word addresses directly in
 RSP packets, so use `1` for C28x and keep SVD/map addresses in the word units
-printed by the C2000 linker. Backends that instead expose a byte-expanded
-memory model require `2`.
+printed by the C2000 linker. The dsPIC backend also takes `1`: data memory
+is byte-addressed and program memory appears at `0x01000000 + 2 * PC`.
+Backends that instead expose a byte-expanded memory model require `2`.
 
 For C28x, memory payload bytes are only a transfer encoding: each pair of
 little-endian RSP bytes represents one 16-bit target word. Do not double the

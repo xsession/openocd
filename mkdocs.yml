@@ -77,6 +77,8 @@ nav:
       - CI: deployment/ci.md
       - Troubleshooting: deployment/troubleshooting.md
   - Targets:
+      - Microchip dsPIC support: targets/microchip_dspic_support.md
+      - Microchip AVR support: targets/microchip_avr_support.md
       - TI C2000 support: targets/ti_c2000_support.md
       - TI MSPM0C1103: targets/ti_mspm0c1103.md
       - TI MSPM0C1104: targets/ti_mspm0c1104.md
@@ -93,6 +95,7 @@ nav:
       - TI C2000 debug findings: usage/tms320f28m35x_debug_findings.md
       - VS Code and Cortex-Debug MCUs: usage/vscode_cortex_debug_openocd_mcus.md
       - STM32 Nucleo over ST-LINK: usage/stm32_nucleo_stlink.md
+      - VS Code dsPIC views: usage/vscode_dspic_cortex_debug_tools.md
       - VS Code F28M35x dual core: usage/vscode_f28m35x_dual_core.md
       - XDS100: usage/xds100.md
       - XDS110: usage/xds110.md
