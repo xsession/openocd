@@ -36,6 +36,7 @@ on the Overview, and the run-control buttons are off.
 - “Make pin configurator project”: the pin setup of an imported project (`.ioc`, MCC/init code, SysConfig, C2000 GPIO code) written as a pin_configurator project
 - “Open in VS Code” with a readiness check of the cortex-debug fork and its four extensions, build + install of the local `.vsix` files (downloading their build dependencies when missing), then `code <folder>`
 - “Scan and identify chips” (Session Setup): which chip is connected to each probe, read-only (no halt, no reset), and the interface + target filled in
+- embeddyn Renode sessions for imported projects (`--renode`), a build task per project (MPLAB X XC16, CCS C2000, STM32 CMake/CubeIDE), and project buttons that say why OpenOCD did not start
 
 ## Architecture
 
@@ -131,8 +132,8 @@ debugging setup under `<workspace>/.vscode/`:
 
 Both importers can additionally generate a Renode-based debug session per
 supported device — no probe required, firmware runs in the embeddyn Renode
-build (`externals/renode/output/embeddyn-renode/renode.exe`, override with
-`EMBEDDYN_RENODE`):
+build (`externals/renode/output/embeddyn-renode/renode` on Linux and macOS,
+`renode.exe` on Windows; override with `EMBEDDYN_RENODE`):
 
 - `renode/<name>.resc` — machine + platform description + firmware load +
   `machine StartGdbServer <port>` (ports start at 3334).
