@@ -363,6 +363,71 @@ test('the CCS pin scan reads a .syscfg that lives in a linked resource folder (b
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('the SysConfig scan takes the solver\'s pins and peripherals ($suggestSolution); a lock ($assign) wins', () => {
+  const scan = scanSyscfg(`/**
+ * @cliArgs --device "MSPM0C110X" --package "VSSOP-20(DGS20)" --part "Default"
+ * @v2CliArgs --device "MSPM0C1103" --package "VSSOP-20(DGS20)"
+ */
+const GPIO  = scripting.addModule("/ti/driverlib/GPIO", {}, false);
+const GPIO1 = GPIO.addInstance();
+const UART  = scripting.addModule("/ti/driverlib/UART", {}, false);
+const UART1 = UART.addInstance();
+GPIO1.$name = "GPIO_GRP_0";
+GPIO1.associatedPins.create(2);
+GPIO1.associatedPins[0].$name = "LED";
+GPIO1.associatedPins[1].$name = "KEY";
+GPIO1.associatedPins[1].direction = "INPUT";
+GPIO1.associatedPins[1].pin.$assign = "PA16";
+UART1.$name = "UART_0";
+
+/**
+ * Pinmux solution for unlocked pins/peripherals. This ensures that minor changes to the automatic solver in a future
+ * version of the tool will not impact the pinmux you originally saw.  These lines can be completely deleted in order to
+ * re-solve from scratch.
+ */
+GPIO1.associatedPins[0].pin.$suggestSolution = "PA22";
+GPIO1.associatedPins[1].pin.$suggestSolution = "PA2";
+UART1.peripheral.$suggestSolution = "UART0";
+UART1.peripheral.rxPin.$suggestSolution = "PA26";
+UART1.peripheral.txPin.$suggestSolution = "PA27";
+`, 'pmt.syscfg');
+  assert.equal(scan.device, 'MSPM0C1103');
+  const by = (label: string) => scan.pins.find(p => p.label === label);
+  assert.equal(by('LED')?.pin, 'PA22');
+  assert.equal(by('KEY')?.pin, 'PA16', 'the locked pin, not the suggestion');
+  assert.equal(by('KEY')?.mode, 'gpio-in');
+  assert.deepEqual(scan.peripherals, ['uart0']);
+  assert.ok(scan.pins.some(p => p.pin === 'PA27' && p.signal === 'UART0.TX'));
+  assert.ok(!scan.notes.some(n => /not fixed/.test(n)), scan.notes.join('; '));
+});
+
+test('the CCS pin scan follows a single linked .syscfg file, also as an absolute file: URI', async () => {
+  const dir = scratch('ocd-pinconfig-linkedfile-');
+  try {
+    const project = path.join(dir, 'ws', 'proj');
+    const elsewhere = path.join(dir, 'shared', 'cfg');
+    mkdirSync(project, { recursive: true });
+    mkdirSync(elsewhere, { recursive: true });
+    writeFileSync(path.join(elsewhere, 'board.syscfg'), SYSCFG_MSPM0);
+    const uri = `file:/${path.join(elsewhere, 'board.syscfg').split(path.sep).join('/').replace(/^\/+/, '')}`;
+    writeFileSync(path.join(project, '.project'), `<?xml version="1.0" encoding="UTF-8"?>
+<projectDescription>
+\t<name>proj</name>
+\t<linkedResources>
+\t\t<link>
+\t\t\t<name>board.syscfg</name>
+\t\t\t<type>1</type>
+\t\t\t<locationURI>${uri}</locationURI>
+\t\t</link>
+\t</linkedResources>
+</projectDescription>
+`);
+    const scan = await scanProjectPins({ kind: 'ccs', projectDir: project, device: 'MSPM0G3507' });
+    assert.equal(scan.format, 'syscfg');
+    assert.ok(scan.pins.some(p => p.label === 'USER_LED_1' && p.pin === 'PA0'));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('the C2000 GPIO code scan: mux, direction, pull-up, driverlib, unresolved macros', () => {
   const scan = scanC2000Gpio([{ path: 'gpio.c', text: C2000_GPIO_C }], 'TMS320F28069');
   const by = (pin: string) => scan.pins.find(p => p.pin === pin)!;

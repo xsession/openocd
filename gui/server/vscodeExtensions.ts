@@ -91,8 +91,10 @@ function onPath(names: string[]): string | undefined {
 }
 
 export function findCode(): string {
-  if (process.env.OPENOCD_STUDIO_CODE) return process.env.OPENOCD_STUDIO_CODE;
   const win = process.platform === 'win32';
+  const given = process.env.OPENOCD_STUDIO_CODE;
+  // a bare name (code.cmd) is resolved here: launched by name, cmd's %~dp0 in the shim points at the wrong folder
+  if (given) return path.isAbsolute(given) || /[\\/]/.test(given) ? given : onPath(win && !/\.(cmd|bat|exe)$/i.test(given) ? [`${given}.cmd`, `${given}.exe`, given] : [given]) ?? given;
   const names = win ? ['code.cmd', 'code-insiders.cmd', 'codium.cmd'] : ['code', 'code-insiders', 'codium'];
   const found = onPath(names);
   if (found) return found;
@@ -481,7 +483,11 @@ async function buildOne(ext: ExtensionStatus, log: Log): Promise<string | undefi
     log(`${ext.id}: build failed (local dependency)`);
     return undefined;
   }
-  if (!existsSync(path.join(source.dir, 'node_modules'))) {
+  // npm and yarn write their marker last: without it node_modules is missing or half-installed (an install that
+  // broke off), and is installed again rather than left to fail the build on a missing module.
+  const installedMarker = path.join(source.dir, 'node_modules', source.usesYarn ? '.yarn-integrity' : '.package-lock.json');
+  if (!existsSync(installedMarker)) {
+    if (existsSync(path.join(source.dir, 'node_modules'))) log(`${ext.id}: its node_modules is incomplete (no ${path.basename(installedMarker)}): installing again`);
     const [command, args] = !source.usesYarn
       ? [npm, ['ci', '--no-audit', '--no-fund']]
       : yarnBin ? [yarnBin, ['install', '--frozen-lockfile', '--non-interactive']]

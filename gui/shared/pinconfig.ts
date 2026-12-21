@@ -523,17 +523,22 @@ export function scanSyscfg(text: string, sourceName = 'project.syscfg'): PinScan
   const instanceOf = new Map<string, string>(); // instance variable -> module variable
   const props = new Map<string, string>();      // 'X.path.prop' -> value
   const assigns: Array<{ variable: string; path: string; value: string; line: number }> = [];
+  // A pin or peripheral the user locked is `X.pin.$assign`; one the solver chose is only in the "Pinmux solution"
+  // block at the end, as `X.pin.$suggestSolution`. Both are the configuration; a lock wins over a suggestion.
+  const suggested: typeof assigns = [];
   lines.forEach((raw, index) => {
     const line = raw.replace(/\/\/.*$/, '').trim();
     let m = /^(?:const|let|var)\s+(\w+)\s*=\s*scripting\.addModule\(\s*"([^"]+)"/.exec(line);
     if (m) { moduleOf.set(m[1], m[2].split('/').pop() ?? m[2]); return; }
     m = /^(?:const|let|var)\s+(\w+)\s*=\s*(\w+)\.addInstance\(/.exec(line);
     if (m) { instanceOf.set(m[1], m[2]); return; }
-    m = /^(\w+)((?:\.\w+|\[\d+\])*)\.\$assign\s*=\s*"([^"]+)"/.exec(line);
-    if (m) { assigns.push({ variable: m[1], path: m[2], value: m[3], line: index + 1 }); return; }
+    m = /^(\w+)((?:\.\w+|\[\d+\])*)\.\$(assign|suggestSolution)\s*=\s*"([^"]+)"/.exec(line);
+    if (m) { (m[3] === 'assign' ? assigns : suggested).push({ variable: m[1], path: m[2], value: m[4], line: index + 1 }); return; }
     m = /^(\w+)((?:\.[\w$]+|\[\d+\])+)\s*=\s*"?([^";]*)"?\s*;?$/.exec(line);
     if (m) props.set(`${m[1]}${m[2]}`, m[3]);
   });
+  const locked = new Set(assigns.map(a => `${a.variable}${a.path}`));
+  assigns.push(...suggested.filter(s => !locked.has(`${s.variable}${s.path}`)));
   const moduleType = (variable: string): string => (moduleOf.get(instanceOf.get(variable) ?? variable) ?? variable).toLowerCase();
 
   const pins: ScannedPin[] = [];

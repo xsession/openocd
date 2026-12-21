@@ -107,6 +107,9 @@ const parentOf = (dir: string, levels: number) => join(dir, ...Array(levels).fil
  */
 export function expandCcsPath(value: string, projectDir: string, variables: Record<string, string>, extra: Record<string, string> = {}, depth = 0): string {
   let text = value.replace(/\$%7B/gi, '${').replace(/%7D/gi, '}');
+  // an absolute link as a locationURI: file:/C:/work/bsp, file:///C:/work/bsp, file:/home/me/bsp
+  const uri = /^file:\/*([A-Za-z]:[\\/].*)$/i.exec(text) ?? /^file:\/*(\/?.*)$/i.exec(text);
+  if (uri) text = /^[A-Za-z]:/.test(uri[1]) ? uri[1] : `/${uri[1].replace(/^\/+/, '')}`;
   const lookup = (name: string): string | undefined => {
     if (name === 'PROJECT_LOC' || name === 'PROJECT_ROOT' || name === 'ProjDirPath' || name === 'BuildDirectory') return projectDir;
     const parent = /^PARENT-(\d+)-PROJECT_LOC$/.exec(name);

@@ -289,9 +289,15 @@ async function ccsLinkedSyscfgs(dir: string): Promise<SourceFile[]> {
   const { links, variables } = parseCcsProjectFile(projectText);
   const out: SourceFile[] = [];
   for (const link of links) {
-    if (!link.folder) continue;
     const full = expandCcsPath(link.location, dir, variables);
     if (!path.isAbsolute(full)) continue;           // a variable this machine does not define
+    if (!link.folder) {                              // a single linked file: the .syscfg itself
+      if (!full.toLowerCase().endsWith('.syscfg')) continue;
+      const text = await fs.readFile(full, 'utf8').catch(() => '');
+      const rel = path.relative(dir, full).split(path.sep).join('/');
+      if (text && !out.some(f => f.path === rel)) out.push({ path: rel, text });
+      continue;
+    }
     const found = await collect(full, name => name.toLowerCase().endsWith('.syscfg'), 4);
     for (const file of found) {
       const rel = path.relative(dir, path.join(full, file.path)).split(path.sep).join('/');
@@ -318,6 +324,10 @@ async function scanPinsOnly(request: PinConfigRequest): Promise<PinScan> {
   // outside the project folder, in a linked resource (bsp/), so those folders are scanned too.
   let syscfgs = await collect(dir, name => name.toLowerCase().endsWith('.syscfg'), 3);
   if (!syscfgs.length) syscfgs = await ccsLinkedSyscfgs(dir);
+  if (syscfgs.length > 1) {                          // the one named after the project first (pmt_head_board.syscfg)
+    const own = path.basename(dir).toLowerCase(), named = (f: SourceFile) => path.posix.basename(f.path, '.syscfg').toLowerCase() === own;
+    syscfgs = [...syscfgs.filter(named), ...syscfgs.filter(f => !named(f))];
+  }
   if (syscfgs.length) {
     const scan = scanSyscfg(syscfgs[0].text, syscfgs[0].path);
     if (!scan.device) scan.device = request.device;
