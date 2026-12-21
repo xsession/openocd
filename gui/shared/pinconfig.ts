@@ -514,8 +514,10 @@ function tiPeripheral(assigned: string): string {
 export function scanSyscfg(text: string, sourceName = 'project.syscfg'): PinScan {
   const notes: string[] = [];
   const cli = /@cliArgs\s+([^\n]*)/.exec(text)?.[1] ?? '';
-  const device = /--device\s+"?([^"\s]+)"?/.exec(cli)?.[1];
-  const pkg = /--package\s+"([^"]+)"|--package\s+(\S+)/.exec(cli);
+  // Newer SysConfig writes @v2CliArgs with the exact part; @cliArgs often names only the family (MSPM0C110X).
+  const v2 = /@v2CliArgs\s+([^\n]*)/.exec(text)?.[1] ?? '';
+  const device = /--device\s+"?([^"\s]+)"?/.exec(v2)?.[1] ?? /--device\s+"?([^"\s]+)"?/.exec(cli)?.[1];
+  const pkg = /--package\s+"([^"]+)"|--package\s+(\S+)/.exec(v2) ?? /--package\s+"([^"]+)"|--package\s+(\S+)/.exec(cli);
   const lines = text.split(/\r?\n/);
   const moduleOf = new Map<string, string>();   // variable -> module ('GPIO', 'UART', 'sci' ...)
   const instanceOf = new Map<string, string>(); // instance variable -> module variable

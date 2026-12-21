@@ -278,6 +278,29 @@ export async function scanProjectSystem(kind: PinConfigRequest['kind'], dir: str
   return settings;
 }
 
+/**
+ * .syscfg files of the CCS project's linked resource folders, relative to `dir`: board-support
+ * projects keep the SysConfig outside the project (a 'bsp' link to PARENT-n-PROJECT_LOC/bsp),
+ * where a scan of the project folder alone never finds it.
+ */
+async function ccsLinkedSyscfgs(dir: string): Promise<SourceFile[]> {
+  const projectText = await fs.readFile(path.join(dir, '.project'), 'utf8').catch(() => '');
+  if (!projectText) return [];
+  const { links, variables } = parseCcsProjectFile(projectText);
+  const out: SourceFile[] = [];
+  for (const link of links) {
+    if (!link.folder) continue;
+    const full = expandCcsPath(link.location, dir, variables);
+    if (!path.isAbsolute(full)) continue;           // a variable this machine does not define
+    const found = await collect(full, name => name.toLowerCase().endsWith('.syscfg'), 4);
+    for (const file of found) {
+      const rel = path.relative(dir, path.join(full, file.path)).split(path.sep).join('/');
+      if (!out.some(f => f.path === rel)) out.push({ path: rel, text: file.text });
+    }
+  }
+  return out;
+}
+
 async function scanPinsOnly(request: PinConfigRequest): Promise<PinScan> {
   const dir = path.resolve(request.projectDir);
   if (request.kind === 'stm32') {
@@ -291,8 +314,10 @@ async function scanPinsOnly(request: PinConfigRequest): Promise<PinScan> {
     return scan;
   }
   if (request.kind === 'mplabx') return scanMicrochipSources(await mplabxSources(dir), request.device);
-  // CCS: SysConfig first, else C2000 GPIO code.
-  const syscfgs = await collect(dir, name => name.toLowerCase().endsWith('.syscfg'), 3);
+  // CCS: SysConfig first, else C2000 GPIO code. Board-support projects keep the .syscfg
+  // outside the project folder, in a linked resource (bsp/), so those folders are scanned too.
+  let syscfgs = await collect(dir, name => name.toLowerCase().endsWith('.syscfg'), 3);
+  if (!syscfgs.length) syscfgs = await ccsLinkedSyscfgs(dir);
   if (syscfgs.length) {
     const scan = scanSyscfg(syscfgs[0].text, syscfgs[0].path);
     if (!scan.device) scan.device = request.device;
@@ -346,7 +371,8 @@ export async function makePinConfigProject(request: PinConfigRequest): Promise<P
     ? { boardId: chosen.id, entry: chosen, candidates: [chosen], message: `board ${chosen.id} chosen by hand` }
     : matchBoard(scan, catalog);
   // Not in pin_configurator at all: its data sheet becomes the board (pin_configurator's own fetcher and parser).
-  if (!report.match.boardId && !report.match.candidates.length && scan.device && request.fetchDatasheet !== false) {
+  // Only worth the download when the scan actually found pins to place on the generated board.
+  if (pins.length && !report.match.boardId && !report.match.candidates.length && scan.device && request.fetchDatasheet !== false) {
     try {
       // ST: the data sheet is found by the ordering code, the boards are matched by the line (STM32G071)
       const soc = scan.vendor === 'st' ? stm32Line(scan.device) : undefined;

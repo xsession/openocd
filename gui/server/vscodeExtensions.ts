@@ -122,8 +122,14 @@ export function extensionsDir(code: string, args: string[]): string {
 /** Run a command, collect its output, optionally stream lines to the log. */
 function run(command: string, args: string[], options: { cwd?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number; log?: Log } = {}): Promise<{ code: number | null; output: string }> {
   return new Promise(resolve => {
-    const windowsScript = process.platform === 'win32' && /\.(cmd|bat)$/i.test(command);
-    const child = spawn(windowsScript ? `"${command}"` : command, windowsScript ? args.map(a => `"${a}"`) : args, {
+    // A bare .cmd/.bat name launched through a shell reaches cmd with its quotes kept in %0, so
+    // shims like npm.cmd expand %~dp0 to the working directory instead of their own folder and no
+    // longer find their node_modules ("Cannot find module ...\<cwd>\node_modules\npm\bin\...").
+    // Resolve bare names to their absolute path first; that keeps %~dp0 correct.
+    let exe = command;
+    if (process.platform === 'win32' && !path.isAbsolute(exe) && /\.(cmd|bat)$/i.test(exe)) exe = onPath([exe]) ?? exe;
+    const windowsScript = process.platform === 'win32' && /\.(cmd|bat)$/i.test(exe);
+    const child = spawn(windowsScript ? `"${exe}"` : exe, windowsScript ? args.map(a => `"${a}"`) : args, {
       cwd: options.cwd, env: options.env ?? process.env, shell: windowsScript, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe']
     });
     let output = '';

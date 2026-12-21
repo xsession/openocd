@@ -75,11 +75,12 @@ test('the HEAD commit is read from a submodule pointer and packed refs, without 
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-/** A stand-in for `code`: --list-extensions/--version/--install-extension and "open a folder", all in the sandbox. */
+/** A stand-in for `code`: --list-extensions/--version/--install-extension and "open a folder", all in the sandbox.
+ *  Windows cannot execute a shebang script and run() only shells out .cmd/.bat, so there the stand-in is a
+ *  .cmd wrapper around the same implementation. */
 function fakeCode(root: string): string {
-  const script = path.join(root, 'code');
-  writeFileSync(script, `#!${process.execPath}
-const fs = require('fs'), path = require('path');
+  const impl = path.join(root, 'code-impl.js');
+  writeFileSync(impl, `const fs = require('fs'), path = require('path');
 const args = process.argv.slice(2);
 const dirAt = args.indexOf('--extensions-dir');
 const extDir = dirAt >= 0 ? args[dirAt + 1] : null;
@@ -105,6 +106,13 @@ if (inst >= 0) {
 }
 fs.writeFileSync(path.join(${JSON.stringify(root)}, 'opened.txt'), args[args.length - 1]);
 `);
+  if (process.platform === 'win32') {
+    const script = path.join(root, 'code.cmd');
+    writeFileSync(script, `@ECHO OFF\r\n"${process.execPath}" "${impl}" %*\r\n`);
+    return script;
+  }
+  const script = path.join(root, 'code');
+  writeFileSync(script, `#!${process.execPath}\nrequire(${JSON.stringify(impl)});\n`);
   chmodSync(script, 0o755);
   return script;
 }

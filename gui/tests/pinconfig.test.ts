@@ -20,7 +20,7 @@ import {
   scanSyscfg,
   type PcCatalogEntry
 } from '../shared/pinconfig';
-import { checkPinConfigFile, makePinConfigProject, pinConfiguratorBoard, pinConfiguratorCatalog, pinConfiguratorHome } from '../server/pinconfig';
+import { checkPinConfigFile, makePinConfigProject, pinConfiguratorBoard, pinConfiguratorCatalog, pinConfiguratorHome, scanProjectPins } from '../server/pinconfig';
 import { importStm32Project } from '../server/stm32';
 
 /* ---------------- fixtures ---------------- */
@@ -319,6 +319,48 @@ test('the SysConfig scan: GPIO names/directions/pulls, peripheral pins by name a
   const adc = scan.pins.find(p => p.fn === 'ch2')!;
   assert.deepEqual([adc.pin, adc.peripheral, adc.mode], ['PA25', 'adc0', 'analog']);
   assert.deepEqual(scan.peripherals, ['adc0', 'uart0']);
+});
+
+test('the SysConfig scan prefers the exact @v2CliArgs part over the @cliArgs family', () => {
+  const scan = scanSyscfg(`/**
+ * @cliArgs --device "MSPM0C110X" --part "Default" --package "WQFN-20(RUK)" --product "mspm0_sdk@2.08.00.03"
+ * @v2CliArgs --device "MSPM0C1103" --package "WQFN-20(RUK)" --product "mspm0_sdk@2.08.00.03"
+ */
+const GPIO = scripting.addModule("/ti/driverlib/GPIO", {}, false);
+const GPIO1 = GPIO.addInstance();
+GPIO1.associatedPins[0].pin.$assign = "PA2";
+`);
+  assert.equal(scan.device, 'MSPM0C1103');
+  assert.equal(scan.package, 'WQFN-20(RUK)');
+});
+
+test('the CCS pin scan reads a .syscfg that lives in a linked resource folder (bsp), not just the project dir', async () => {
+  const dir = scratch('ocd-pinconfig-linked-');
+  try {
+    // board support layout: the project links ../bsp, which holds the SysConfig
+    const project = path.join(dir, 'app', '.project', 'ccs20_mspm0c1103_m0', 'pmt_head_board');
+    const bsp = path.join(dir, 'app', 'bsp', 'el_28_70_00_01', 'syscfg');
+    mkdirSync(project, { recursive: true });
+    mkdirSync(bsp, { recursive: true });
+    writeFileSync(path.join(bsp, 'pmt_head_board.syscfg'), SYSCFG_MSPM0);
+    writeFileSync(path.join(project, '.project'), `<?xml version="1.0" encoding="UTF"?>
+<projectDescription>
+\t<name>pmt_head_board</name>
+\t<linkedResources>
+\t\t<link>
+\t\t\t<name>bsp</name>
+\t\t\t<type>2</type>
+\t\t\t<locationURI>PARENT-3-PROJECT_LOC/bsp</locationURI>
+\t\t</link>
+\t</linkedResources>
+</projectDescription>
+`);
+    const scan = await scanProjectPins({ kind: 'ccs', projectDir: project, device: 'MSPM0C1103' });
+    assert.equal(scan.format, 'syscfg');
+    assert.equal(scan.device, 'MSPM0G350X');
+    assert.ok(scan.pins.length >= 4, `expected the linked .syscfg pins, got ${scan.pins.length}`);
+    assert.ok(scan.pins.some(p => p.label === 'USER_LED_1' && p.pin === 'PA0'));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('the C2000 GPIO code scan: mux, direction, pull-up, driverlib, unresolved macros', () => {
