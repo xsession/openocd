@@ -582,6 +582,10 @@ export function scanSyscfg(text: string, sourceName = 'project.syscfg'): PinScan
     let fn = SYSCFG_SIGNAL[raw.toLowerCase()] ?? raw.toLowerCase();
     if (/^adcPin\d+$/i.test(last) && adc) fn = `ch${adc[1]}`;
     const peripheral = assignedPeripheral ? tiPeripheral(assignedPeripheral) : undefined;
+    // MSPM0: a peripheral pin's pad settings are a GPIO config beside it (UART1.txPinConfig.internalResistor)
+    const pad = `${variable}.${last}Config`;
+    const padOn = props.get(`${pad}.enableConfig`) === 'true';
+    const padResistor = padOn ? props.get(`${pad}.internalResistor`) ?? '' : '';
     pins.push({
       pin: where.pin ?? '',
       ball: where.ball,
@@ -590,6 +594,8 @@ export function scanSyscfg(text: string, sourceName = 'project.syscfg'): PinScan
       fn,
       signal: peripheral ? `${assignedPeripheral}.${fn.toUpperCase()}` : `${type.toUpperCase()}.${fn.toUpperCase()}`,
       label: props.get(`${variable}.$name`),
+      pull: /PULL_?UP/i.test(padResistor) ? 'up' : /PULL_?DOWN/i.test(padResistor) ? 'down' : undefined,
+      openDrain: (padOn && props.get(`${pad}.hiZ`) === 'ENABLE') || undefined,
       source
     });
     if (!assignedPeripheral) notes.push(`${variable}: peripheral not fixed in the .syscfg (SysConfig's solver picks it); matched by module type '${type}'`);

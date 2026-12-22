@@ -1,6 +1,7 @@
 import { useMemo, useState, type ChangeEvent } from 'react';
 import { useOpenOcd } from '../state/OpenOcdContext';
 import { formatHex, parseSvd, type SvdDevice, type SvdRegister } from '../utils/svd';
+import { copyItem, openMenu } from '../utils/contextMenu';
 import { PathInput } from './PathInput';
 import { Card, EmptyState, Field, OutputPanel } from './common';
 
@@ -85,6 +86,8 @@ export function PeripheralsPage() {
             <button
               key={item.name}
               className={item.name === selectedPeripheral ? 'selected' : ''}
+              onContextMenu={event => openMenu(event, [item.name, copyItem('Copy base address', formatHex(item.baseAddress)), copyItem('Copy name', item.name),
+                copyItem('Copy its register list', item.registers.map(r => `${item.name}->${r.name}\t${formatHex(item.baseAddress + r.offset)}\t${r.description}`).join('\n'))])}
               onClick={() => {
                 setSelectedPeripheral(item.name);
                 setSelectedRegister(item.registers[0]?.name ?? '');
@@ -106,7 +109,15 @@ export function PeripheralsPage() {
               <thead><tr><th>Name</th><th>Offset</th><th>Address</th><th>Description</th><th /></tr></thead>
               <tbody>
                 {peripheral.registers.map(item => (
-                  <tr key={item.name} className={item.name === selectedRegister ? 'selected-row' : ''}>
+                  <tr key={item.name} className={item.name === selectedRegister ? 'selected-row' : ''} onContextMenu={event => openMenu(event, [
+                    `${peripheral.name}->${item.name}`,
+                    { label: 'Read and show its fields', off: !status.connected, run: () => { setSelectedRegister(item.name); return readRegister(item); } },
+                    { label: 'Show its fields', run: () => { setSelectedRegister(item.name); setValueOutput(''); } },
+                    { label: 'Stop when it is written', off: !status.connected, title: 'A watchpoint', run: () => sendCommand(`wp ${formatHex(peripheral.baseAddress + item.offset)} 4 w`).catch(() => undefined) },
+                    null,
+                    copyItem('Copy address', formatHex(peripheral.baseAddress + item.offset)),
+                    copyItem('Copy as C', `${peripheral.name}->${item.name}`),
+                  ])}>
                     <td className="mono strong">{item.name}</td>
                     <td className="mono">{formatHex(item.offset)}</td>
                     <td className="mono">{formatHex(peripheral.baseAddress + item.offset)}</td>

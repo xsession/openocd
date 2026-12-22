@@ -187,7 +187,7 @@ export async function scanProjectPins(request: PinConfigRequest): Promise<PinSca
 
 /** Linker files (.ld/.gld/.cmd with a MEMORY block) of a project; MPLAB X adds the ones configurations.xml lists outside the .X. */
 async function linkerFiles(kind: PinConfigRequest['kind'], dir: string): Promise<SourceFile[]> {
-  const isLinker = kind === 'stm32' ? /\.(ld|lds)$/i : kind === 'mplabx' ? /\.gld$/i : /\.cmd$/i;
+  const isLinker = kind === 'stm32' ? /\.(ld|lds)$/i : kind === 'mplabx' ? /\.gld$/i : /\.(cmd|ld|lds)$/i;
   const files = await collect(dir, name => isLinker.test(name), 4);
   if (kind === 'mplabx') {
     const conf = await fs.readFile(path.join(dir, 'nbproject', 'configurations.xml'), 'utf8').catch(() => '');
@@ -254,9 +254,38 @@ async function ccsOutsideFiles(dir: string, local: SourceFile[]): Promise<{ sour
   return { sources, linkers: linkers.filter(f => /\bMEMORY\s*\{/i.test(f.text)) };
 }
 
+/**
+ * The linker files of a bootloader kept beside the project (bl/firmware/boot.ld next to app/): the memory view shows
+ * both images in one flash. Folders named like a bootloader, next to the project or to a parent of it, up to the
+ * repository's top folder (.git or .gitignore); nothing when there is no such folder.
+ */
+async function bootloaderLinkers(dir: string): Promise<SourceFile[]> {
+  const parents: string[] = [];
+  let top = path.resolve(dir);
+  const isTop = (folder: string) => existsSync(path.join(folder, '.git')) || existsSync(path.join(folder, '.gitignore'));
+  while (!isTop(top)) {
+    top = path.dirname(top);
+    parents.push(top);
+    if (parents.length > 6 || top === os.homedir() || top === path.dirname(top)) return [];
+  }
+  const out: SourceFile[] = [];
+  for (const parent of parents) {
+    const entries = await fs.readdir(parent, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !/^(bl|boot.*|.*loader)$/i.test(entry.name)) continue;
+      const folder = path.join(parent, entry.name);
+      for (const f of await collect(folder, name => /\.(cmd|ld|lds|gld)$/i.test(name), 3)) {
+        if (/\bMEMORY\s*\{/i.test(f.text)) out.push({ path: path.relative(dir, path.join(folder, f.path)).split(path.sep).join('/'), text: f.text });
+      }
+    }
+  }
+  return out;
+}
+
 /** Clock, watchdog, configuration bits and memory layout of the project (paths relative to `dir`). */
 export async function scanProjectSystem(kind: PinConfigRequest['kind'], dir: string, device: string | undefined, syscfg: boolean): Promise<SystemSettings> {
   const linkers = await linkerFiles(kind, dir);
+  for (const l of await bootloaderLinkers(dir)) if (!linkers.some(x => x.path === l.path)) linkers.push(l);
   if (kind === 'stm32') {
     let iocs = await collect(dir, name => name.toLowerCase().endsWith('.ioc'), 0);
     if (!iocs.length) iocs = (await collect(path.dirname(dir), name => name.toLowerCase().endsWith('.ioc'), 0)).map(f => ({ ...f, path: `../${f.path}` }));
@@ -324,7 +353,7 @@ async function scanPinsOnly(request: PinConfigRequest): Promise<PinScan> {
   // outside the project folder, in a linked resource (bsp/), so those folders are scanned too.
   let syscfgs = await collect(dir, name => name.toLowerCase().endsWith('.syscfg'), 3);
   if (!syscfgs.length) syscfgs = await ccsLinkedSyscfgs(dir);
-  if (syscfgs.length > 1) {                          // the one named after the project first (pmt_head_board.syscfg)
+  if (syscfgs.length > 1) {                          // the one named after the project first (sensor_board.syscfg)
     const own = path.basename(dir).toLowerCase(), named = (f: SourceFile) => path.posix.basename(f.path, '.syscfg').toLowerCase() === own;
     syscfgs = [...syscfgs.filter(named), ...syscfgs.filter(f => !named(f))];
   }

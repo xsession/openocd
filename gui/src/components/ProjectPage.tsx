@@ -1,3 +1,4 @@
+import { askSure } from '../utils/askSure';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useOpenOcd } from '../state/OpenOcdContext';
 import { expectedArtifactPaths, type MplabxImportResult, type MplabxProject } from '../../shared/mplabx';
@@ -284,9 +285,9 @@ export function ProjectPage() {
    * Start OpenOCD for a project button. The bridge runs one OpenOCD at a time and refuses a second one, so when
    * one is already running (a session from Session Setup, an earlier debug server) ask before replacing it.
    */
-  function startOpenOcd(label: string, executable: string, args: string[]) {
+  async function startOpenOcd(label: string, executable: string, args: string[]) {
     const running = status.process?.running;
-    if (running && !window.confirm(`A tool started here is already running:\n${status.process?.commandLine ?? ''}\n\nStop it and start ${label}?`)) {
+    if (running && !await askSure(`A tool started here is already running:\n${status.process?.commandLine ?? ''}\n\nStop it and start ${label}?`, 'Stop and start')) {
       setRunOutput(`${label}: not started, a tool is already running (Stop it in the header, or confirm the replacement).`);
       return;
     }

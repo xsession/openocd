@@ -1,7 +1,11 @@
 import { useMemo, useRef, useState } from 'react';
 import { commandGroups } from '../data/commandLibrary';
 import { useOpenOcd } from '../state/OpenOcdContext';
+import { copyItem, openMenu } from '../utils/contextMenu';
 import { Card, EmptyState, Field } from './common';
+
+/** The command itself: the log notes it as `TCL TX: command`. */
+const sent = (text: string) => text.replace(/^TCL TX: /, '');
 
 export function ConsolePage() {
   const { sendCommand, status, logs, clearLogs } = useOpenOcd();
@@ -61,7 +65,14 @@ export function ConsolePage() {
         <div className="console-output">
           {consoleEntries.length === 0 && <EmptyState title="Console is empty">Run a command or choose a template.</EmptyState>}
           {consoleEntries.map(entry => (
-            <div className={`console-line ${entry.kind}`} key={entry.id}>
+            <div className={`console-line ${entry.kind}`} key={entry.id} onContextMenu={event => openMenu(event, [
+              copyItem('Copy the selected text', window.getSelection()?.toString() ?? ''),
+              copyItem('Copy this line', sent(entry.text)),
+              copyItem('Copy the whole console', consoleEntries.map(item => `${item.kind === 'command' ? '> ' : ''}${sent(item.text)}`).join('\n')),
+              ...(entry.kind === 'command' ? [null, { label: 'Run it again', off: !status.connected, run: () => run(sent(entry.text)) }, { label: 'Put it in the input', off: !status.connected, run: () => setInput(sent(entry.text)) }] : []),
+              null,
+              { label: 'Clear', run: clearLogs },
+            ])}>
               <time>{new Date(entry.ts).toLocaleTimeString()}</time>
               <span className="console-prefix">{entry.kind === 'command' ? '›' : entry.kind === 'error' ? '!' : '·'}</span>
               <pre>{entry.text}</pre>
@@ -91,7 +102,12 @@ export function ConsolePage() {
             <section key={group.title}>
               <h3>{group.title}</h3>
               {group.templates.map(item => (
-                <div className="template-row" key={`${group.title}-${item.label}`}>
+                <div className="template-row" key={`${group.title}-${item.label}`} onContextMenu={event => openMenu(event, [
+                  item.label,
+                  { label: 'Put it in the input', run: () => setInput(item.command) },
+                  { label: 'Run', off: !status.connected, run: () => run(item.command) },
+                  copyItem('Copy the command', item.command),
+                ])}>
                   <button onClick={() => setInput(item.command)} title="Insert into console">{item.label}</button>
                   <code>{item.command}</code>
                   <small>{item.description}</small>

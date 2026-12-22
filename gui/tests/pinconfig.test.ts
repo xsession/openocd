@@ -20,7 +20,7 @@ import {
   scanSyscfg,
   type PcCatalogEntry
 } from '../shared/pinconfig';
-import { checkPinConfigFile, makePinConfigProject, pinConfiguratorBoard, pinConfiguratorCatalog, pinConfiguratorHome, scanProjectPins } from '../server/pinconfig';
+import { checkPinConfigFile, makePinConfigProject, pinConfiguratorBoard, pinConfiguratorCatalog, pinConfiguratorHome, scanProjectPins, scanProjectSystem } from '../server/pinconfig';
 import { importStm32Project } from '../server/stm32';
 
 /* ---------------- fixtures ---------------- */
@@ -338,14 +338,14 @@ test('the CCS pin scan reads a .syscfg that lives in a linked resource folder (b
   const dir = scratch('ocd-pinconfig-linked-');
   try {
     // board support layout: the project links ../bsp, which holds the SysConfig
-    const project = path.join(dir, 'app', '.project', 'ccs20_mspm0c1103_m0', 'pmt_head_board');
+    const project = path.join(dir, 'app', '.project', 'ccs20_mspm0c1103_m0', 'sensor_board');
     const bsp = path.join(dir, 'app', 'bsp', 'el_28_70_00_01', 'syscfg');
     mkdirSync(project, { recursive: true });
     mkdirSync(bsp, { recursive: true });
-    writeFileSync(path.join(bsp, 'pmt_head_board.syscfg'), SYSCFG_MSPM0);
+    writeFileSync(path.join(bsp, 'sensor_board.syscfg'), SYSCFG_MSPM0);
     writeFileSync(path.join(project, '.project'), `<?xml version="1.0" encoding="UTF"?>
 <projectDescription>
-\t<name>pmt_head_board</name>
+\t<name>sensor_board</name>
 \t<linkedResources>
 \t\t<link>
 \t\t\t<name>bsp</name>
@@ -696,4 +696,22 @@ test('MCC IO_<name> macros give the pin the name <name> (no IO_IO_ after a round
   }], 'dsPIC33FJ128MC802');
   assert.equal(scan.pins.find(p => p.pin === 'RB6')?.label, 'LED2');
   assert.equal(scan.pins.find(p => p.pin === 'RB5')?.label, undefined);
+});
+
+test('the memory layout includes a bootloader kept beside the project, and only that', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'pinconfig-boot-'));
+  const put = (file: string, text: string) => { mkdirSync(path.dirname(path.join(root, file)), { recursive: true }); writeFileSync(path.join(root, file), text); };
+  const linker = (name: string, origin: string) => `MEMORY {\n  ${name} (rx) : ORIGIN = ${origin}, LENGTH = 0x800\n}\n`;
+  try {
+    put('repo/.gitignore', 'build\n');
+    put('repo/app/ccs/main.c', 'int main(void) { return 0; }\n');
+    put('repo/app/ccs/device.lds', linker('FLASH', '0x0'));
+    put('repo/bl/firmware/boot.ld', linker('BOOT', '0x0'));
+    put('repo/bl/firmware/app.ld', linker('APP', '0x800'));
+    put('repo/tools/other.ld', linker('OTHER', '0x0'));
+    put('bootloader/outside.ld', linker('OUTSIDE', '0x0'));
+    const { items } = await scanProjectSystem('ccs', path.join(root, 'repo/app/ccs'), 'MSPM0C1103', true);
+    assert.deepEqual(items.filter(i => i.id.endsWith('.origin')).map(i => i.id).sort(),
+      ['linker:../../bl/firmware/app.ld:APP.origin', 'linker:../../bl/firmware/boot.ld:BOOT.origin', 'linker:device.lds:FLASH.origin']);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
