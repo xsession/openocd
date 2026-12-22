@@ -241,3 +241,23 @@ test('with the automatic install off, or nothing to install from, VS Code still 
     assert.ok(!existsSync(path.join(missing.ext, 'xsession.cortex-debug-1.13.0-pre11')));
   } finally { missing.done(); }
 });
+
+test('the forks build on Windows too: no Unix command in what vscode:prepublish runs', t => {
+  const externals = path.resolve(import.meta.dirname, '..', '..', 'externals');
+  let seen = 0;
+  for (const ext of FORK_EXTENSIONS) {
+    const file = path.join(externals, ext.folder, 'package.json');
+    if (!existsSync(file)) continue;                                   // submodule not checked out
+    seen++;
+    const scripts = JSON.parse(readFileSync(file, 'utf8')).scripts as Record<string, string>;
+    const todo = ['vscode:prepublish'];
+    for (const name of todo) {
+      for (const step of (scripts[name] ?? '').split('&&').map(part => part.trim())) {
+        assert.doesNotMatch(step, /^(cp|mv|rm|mkdir|touch|chmod|ln|cat|sed|export|sh|bash)\b/, `${ext.folder}: ${name}`);
+        const next = /^npm run (\S+)/.exec(step)?.[1];
+        if (next && !todo.includes(next)) todo.push(next);
+      }
+    }
+  }
+  if (!seen) t.skip('no extension sources');
+});

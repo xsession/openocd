@@ -19,6 +19,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, promises as fs, readdirSync, readFileSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import {
   FORK_EXTENSIONS,
   classifyExtension,
@@ -143,7 +144,7 @@ function run(command: string, args: string[], options: { cwd?: string; env?: Nod
       pending += text;
       const lines = pending.split(/\r?\n/);
       pending = lines.pop() ?? '';
-      for (const line of lines) if (line.trim()) options.log(line);
+      for (const line of lines) if (line.trim()) options.log(stripVTControlCharacters(line));   // webpack colours its output
     };
     child.stdout.on('data', onData);
     child.stderr.on('data', onData);
@@ -151,7 +152,7 @@ function run(command: string, args: string[], options: { cwd?: string; env?: Nod
     child.on('error', error => { clearTimeout(timer); resolve({ code: -1, output: `${output}${error.message}` }); });
     child.on('close', code => {
       clearTimeout(timer);
-      if (options.log && pending.trim()) options.log(pending);
+      if (options.log && pending.trim()) options.log(stripVTControlCharacters(pending));
       resolve({ code, output });
     });
   });
