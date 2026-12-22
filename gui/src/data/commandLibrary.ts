@@ -84,7 +84,7 @@ export const commandGroups: CommandGroup[] = [
       { label: 'RTT stop', command: 'rtt stop', description: 'Stop RTT server' },
       { label: 'Semihosting on', command: 'arm semihosting enable', description: 'Enable ARM semihosting' },
       { label: 'Semihosting off', command: 'arm semihosting disable', description: 'Disable ARM semihosting' },
-      { label: 'Profile', command: 'profile 0x00000000 0x00001000', description: 'Profile an address range on supporting targets' }
+      { label: 'Profile', command: 'profile 5 gmon.out', description: 'Sample the program counter for 5 seconds into a gprof file; targets that cannot be sampled running are halted and resumed for every sample. Optional: start and end address' }
     ]
   },
   {

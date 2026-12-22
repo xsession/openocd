@@ -8,6 +8,7 @@ import { MemoryPage } from './components/MemoryPage';
 import { Overview } from './components/Overview';
 import { PeripheralsPage } from './components/PeripheralsPage';
 import { ProjectPage } from './components/ProjectPage';
+import { CrashPage } from './components/CrashPage';
 import { RegistersPage } from './components/RegistersPage';
 import { RttTracePage } from './components/RttTracePage';
 import { SessionSetup } from './components/SessionSetup';
@@ -24,6 +25,7 @@ const navigation: Array<{ id: PageId; label: string; hint: string }> = [
   { id: 'targets', label: 'Targets', hint: 'Examination and events' },
   { id: 'memory', label: 'Memory', hint: 'Read and write memory' },
   { id: 'registers', label: 'Registers', hint: 'CPU register inspection' },
+  { id: 'crash', label: 'Crash', hint: 'Why a Cortex-M faulted' },
   { id: 'flash', label: 'Flash', hint: 'Erase, program, verify' },
   { id: 'debug', label: 'Debug', hint: 'Run control and breakpoints' },
   { id: 'rtt-trace', label: 'RTT & Trace', hint: 'Streams and instrumentation' },
@@ -42,6 +44,7 @@ function renderPage(page: PageId, go: (page: PageId) => void) {
     case 'targets': return <TargetsPage />;
     case 'memory': return <MemoryPage />;
     case 'registers': return <RegistersPage />;
+    case 'crash': return <CrashPage />;
     case 'flash': return <FlashPage />;
     case 'debug': return <DebugPage />;
     case 'rtt-trace': return <RttTracePage />;

@@ -38,6 +38,12 @@ on the Overview, and the run-control buttons are off.
 - “Scan and identify chips” (Session Setup): which chip is connected to each probe, read-only (no halt, no reset), and the interface + target filled in
 - embeddyn Renode sessions for imported projects (`--renode`), a build task per project (MPLAB X XC16, CCS C2000, STM32 CMake/CubeIDE), and project buttons that say why OpenOCD did not start
 
+## Crash page
+
+For a Cortex-M that stopped in a fault handler: halts the core, reads the fault status registers, finds the registers
+the processor saved (on the main or the process stack) and says in words what happened. It only reads. Cortex-M0, M0+
+and M23 have no fault status registers; there it tells only where the core stopped.
+
 ## Architecture
 
 ```text

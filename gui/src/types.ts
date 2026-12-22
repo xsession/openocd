@@ -6,6 +6,7 @@ export type PageId =
   | 'targets'
   | 'memory'
   | 'registers'
+  | 'crash'
   | 'flash'
   | 'debug'
   | 'rtt-trace'

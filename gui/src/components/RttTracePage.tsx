@@ -12,7 +12,7 @@ export function RttTracePage() {
   const [rttPort, setRttPort] = useState('9090');
   const [rttChannel, setRttChannel] = useState('0');
   const [polling, setPolling] = useState('100');
-  const [traceCommand, setTraceCommand] = useState('tpiu config internal uart off 2000000');
+  const [traceCommand, setTraceCommand] = useState('tpiu config internal :3344 uart off 16000000 2000000');
 
   async function run(command: string) {
     const result = await sendCommand(command).catch(error => String(error));
@@ -58,7 +58,7 @@ export function RttTracePage() {
 
       <div className="stack">
         <Card title="Trace and instrumentation" subtitle="Architecture-specific helpers for TPIU, ETM, ITM, and trace capture">
-          <Field label="Trace command" hint="Edit before running; exact support depends on target and adapter">
+          <Field label="Trace command" hint="Edit before running: 16000000 is the trace clock (on most chips the core clock), 2000000 the SWO bit rate. Support depends on target and adapter">
             <textarea rows={3} value={traceCommand} onChange={event => setTraceCommand(event.target.value)} />
           </Field>
           <div className="button-row">
@@ -66,8 +66,8 @@ export function RttTracePage() {
           </div>
           <div className="template-list">
             {[
-              ['TPIU internal UART', 'tpiu config internal uart off 2000000'],
-              ['TPIU external sync port', 'tpiu config external uart off 2000000'],
+              ['SWO through this adapter, to TCP port 3344', 'tpiu config internal :3344 uart off 16000000 2000000'],
+              ['SWO to another capture tool', 'tpiu config external uart off 16000000 2000000'],
               ['ETM trigger', 'etm trigger'],
               ['ITM stimulus on', 'itm port 0 on'],
               ['ITM stimulus off', 'itm port 0 off']
