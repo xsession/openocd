@@ -99,7 +99,6 @@ export function App() {
             <button key={item.id} className={item.id === page ? 'active' : ''} onClick={() => setPage(item.id)}
               title={index < 9 ? `${item.hint} (Alt+${index + 1})` : item.hint}>
               <span>{item.label}</span>
-              <small>{item.hint}</small>
             </button>
           ))}
         </nav>

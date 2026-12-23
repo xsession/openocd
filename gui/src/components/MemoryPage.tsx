@@ -91,6 +91,7 @@ export function MemoryPage() {
 
       <div className="stack">
         <Card title="Write memory">
+          <div className="form-grid three">
           <Field label="Address"><input value={writeAddress} onChange={event => setWriteAddress(event.target.value)} /></Field>
           <Field label="Value"><input ref={writeInput} value={writeValue} onChange={event => setWriteValue(event.target.value)} /></Field>
           <Field label="Width">
@@ -100,7 +101,8 @@ export function MemoryPage() {
               <option value="b">Byte</option>
             </select>
           </Field>
-          <OutputPanel output={writeCommand} />
+          </div>
+          <code className="muted">{writeCommand}</code>
           <button className="danger" disabled={!status.connected} onClick={() => void run(writeCommand)}>Write memory</button>
         </Card>
 

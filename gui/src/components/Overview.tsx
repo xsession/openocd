@@ -74,6 +74,7 @@ export function Overview({ go }: { go: (page: PageId) => void }) {
         {failure && <Metric label="Last OpenOCD error" value={failure} tone="warn" />}
       </div>
 
+      <div className="two-column-page no-page-margin">
       <Card
         title="Target quick actions"
         subtitle={!status.connected ? 'Available once connected (step 3)' : hasCpu === false ? 'No CPU in this session: only Refresh state applies' : 'Sent through the OpenOCD Tcl service'}
@@ -102,6 +103,7 @@ export function Overview({ go }: { go: (page: PageId) => void }) {
           ))}
         </div>
       </Card>
+      </div>
     </div>
   );
 }

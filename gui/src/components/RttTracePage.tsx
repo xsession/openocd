@@ -56,7 +56,7 @@ export function RttTracePage() {
         </Card>
       </div>
 
-      <div className="stack">
+      <div className="stack last-fills">
         <Card title="Trace and instrumentation" subtitle="Architecture-specific helpers for TPIU, ETM, ITM, and trace capture">
           <Field label="Trace command" hint="Edit before running: 16000000 is the trace clock (on most chips the core clock), 2000000 the SWO bit rate. Support depends on target and adapter">
             <textarea rows={3} value={traceCommand} onChange={event => setTraceCommand(event.target.value)} />
@@ -77,7 +77,7 @@ export function RttTracePage() {
           </div>
         </Card>
 
-        <Card title="Output">
+        <Card title="Output" className="fills">
           <OutputPanel output={output} empty="RTT, semihosting, and trace output appears here." />
         </Card>
       </div>

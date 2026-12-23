@@ -109,8 +109,8 @@ export function ConsolePage() {
                   copyItem('Copy the command', item.command),
                 ])}>
                   <button onClick={() => setInput(item.command)} title="Insert into console">{item.label}</button>
-                  <code>{item.command}</code>
-                  <small>{item.description}</small>
+                  <code title={item.command}>{item.command}</code>
+                  <small title={item.description}>{item.description}</small>
                   <button className="ghost" onClick={() => void run(item.command)} disabled={!status.connected}>Run</button>
                 </div>
               ))}

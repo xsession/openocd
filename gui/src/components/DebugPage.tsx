@@ -20,7 +20,8 @@ export function DebugPage() {
   }
 
   return (
-    <div className="page-grid">
+    <div className="output-page">
+      <div className="stack">
       <Card title="Run control" subtitle="Reset, halt, step, resume, and inspect execution state">
         <div className="button-grid large">
           <button className="primary" disabled={!status.connected} onClick={() => void run('reset init')}>Reset init</button>
@@ -94,7 +95,9 @@ export function DebugPage() {
         </Card>
       </div>
 
-      <Card title="Operation output">
+      </div>
+
+      <Card title="Operation output" className="fills">
         <OutputPanel output={output} empty="Debug operation output appears here." />
       </Card>
     </div>

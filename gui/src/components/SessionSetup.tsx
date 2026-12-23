@@ -172,6 +172,7 @@ export function SessionSetup({ go }: { go: (page: PageId) => void }) {
 
   return (
     <div className="two-column-page">
+      <div className="stack">
       <Card title="Session configuration" subtitle="Create reproducible OpenOCD launch configurations">
         <div className="form-grid">
           <Field label="OpenOCD executable" hint="Use openocd from PATH or an absolute executable path">
@@ -221,6 +222,33 @@ export function SessionSetup({ go }: { go: (page: PageId) => void }) {
           Automatically connect to the Tcl server after launch
         </label>
       </Card>
+
+        {recentSessions.length > 0 && (
+          <Card title="Recent sessions" subtitle="Configurations launched from this browser; click one to use it again">
+            <div className="adapter-configs">
+              {recentSessions.map((recent, index) => (
+                <button key={index} className={sessionLabel(recent) === sessionLabel(session) ? 'primary' : 'secondary'}
+                  title={recent.extraArgs ? `Extra arguments: ${recent.extraArgs}` : undefined} onClick={() => setSession(recent)}>
+                  {sessionLabel(recent)}
+                </button>
+              ))}
+            </div>
+          </Card>
+        )}
+
+        <Card
+          title="Configuration catalog"
+          subtitle="Discovered from this repository's tcl directory"
+          actions={<button onClick={() => void scanConfigs().catch(() => undefined)} disabled={!wsConnected || scanningConfigs}>{scanningConfigs ? 'Scanning…' : 'Rescan'}</button>}
+        >
+          <div className="catalog-stats">
+            <span><strong>{catalog?.interfaces.length ?? 0}</strong> interfaces</span>
+            <span><strong>{catalog?.targets.length ?? 0}</strong> targets</span>
+            <span><strong>{catalog?.boards.length ?? 0}</strong> boards</span>
+          </div>
+          <p className="muted">Catalog root: {catalog?.root ?? 'not scanned yet'}</p>
+        </Card>
+      </div>
 
       <div className="stack">
         <Card title="Launch and connection" subtitle={sessionLabel(session) || 'The command OpenOCD will be started with'}>
@@ -322,33 +350,6 @@ export function SessionSetup({ go }: { go: (page: PageId) => void }) {
             ))}
           </div>
         </Card>
-
-        <Card
-          title="Configuration catalog"
-          subtitle="Discovered from this repository's tcl directory"
-          actions={<button onClick={() => void scanConfigs().catch(() => undefined)} disabled={!wsConnected || scanningConfigs}>{scanningConfigs ? 'Scanning…' : 'Rescan'}</button>}
-        >
-          <div className="catalog-stats">
-            <span><strong>{catalog?.interfaces.length ?? 0}</strong> interfaces</span>
-            <span><strong>{catalog?.targets.length ?? 0}</strong> targets</span>
-            <span><strong>{catalog?.boards.length ?? 0}</strong> boards</span>
-          </div>
-          <p className="muted">Catalog root: {catalog?.root ?? 'not scanned yet'}</p>
-        </Card>
-
-        {recentSessions.length > 0 && (
-          <Card title="Recent sessions" subtitle="Configurations launched from this browser; click one to use it again">
-            <div className="adapter-configs">
-              {recentSessions.map((recent, index) => (
-                <button key={index} className={sessionLabel(recent) === sessionLabel(session) ? 'primary' : 'secondary'}
-                  title={recent.extraArgs ? `Extra arguments: ${recent.extraArgs}` : undefined} onClick={() => setSession(recent)}>
-                  {sessionLabel(recent)}
-                </button>
-              ))}
-            </div>
-          </Card>
-        )}
-
       </div>
     </div>
   );

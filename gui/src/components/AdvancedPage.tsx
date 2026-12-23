@@ -28,7 +28,8 @@ export function AdvancedPage() {
   }
 
   return (
-    <div className="page-grid">
+    <div className="output-page">
+      <div className="stack">
       <div className="two-column-page no-page-margin">
         <Card title="NAND flash" subtitle="NAND devices are configured separately from NOR flash banks">
           <div className="form-grid three">
@@ -101,7 +102,9 @@ export function AdvancedPage() {
         </Card>
       </div>
 
-      <Card title="Advanced operation output">
+      </div>
+
+      <Card title="Advanced operation output" className="fills">
         <OutputPanel output={output} empty="NAND, RTOS, PLD, SVF, and XSVF operation output appears here." />
       </Card>
     </div>
