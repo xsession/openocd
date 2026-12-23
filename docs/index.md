@@ -1,11 +1,31 @@
 # OpenOCD documentation
 
-This site indexes the cross-platform build, deployment, programming, target,
-and development documentation maintained by the `xsession/openocd` fork.
+OpenOCD is the program between your debugger and your chip: it drives a JTAG or SWD probe, flashes
+firmware, and serves GDB. This is the `xsession/openocd` fork. It is for embedded developers who need the
+probes and chips below, or who want a graphical front end instead of typed commands.
 
-Start with [Getting started](getting_started/overview.md), or use the
-navigation for a focused workflow. The authoritative OpenOCD command and
-protocol manual remains the upstream-compatible [Texinfo manual](reference/legacy_manual.md).
+What the fork adds to upstream OpenOCD:
+
+- **OpenOCD Studio**: a graphical front end (browser or desktop window) that finds your probe, identifies
+  the chip, launches OpenOCD, and flashes and debugs with buttons.
+- **TI**: C2000 (C28x) targets, the dual-core F28M35x, MSPM0C1103/C1104, XDS100v2/v3 probes.
+- **Microchip**: PICkit 2/3/4 and ICD 4 programming, native dsPIC30F debugging, AVR8 targets.
+- **SVD files** for the added chips, and importers that write a VS Code debug setup for MPLAB X, Code
+  Composer Studio and STM32 projects.
+- **Packages** for Linux, Windows and macOS, built with Docker and CI.
+
+Licence: GPL-2.0-or-later (see `COPYING`).
+
+## Start here
+
+1. [From probe to debug with OpenOCD Studio](studio/getting_started.md): plug in a probe, flash, halt and
+   step, in ten minutes.
+2. [Studio pages and files](studio/pages.md): what every page does, start commands, ports, links.
+3. [Troubleshooting a debug session](studio/troubleshooting.md): the error messages and their fixes.
+4. [First session on the command line](usage/first_session.md): the same without the Studio.
+
+To build OpenOCD itself, see [Getting started](getting_started/overview.md). The authoritative OpenOCD
+command and protocol manual remains the upstream-compatible [Texinfo manual](reference/legacy_manual.md).
 
 ## Build and deployment
 

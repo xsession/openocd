@@ -67,6 +67,10 @@ nav:
       - Quick start: getting_started/quickstart.md
       - Windows notes: getting_started/windows.md
       - macOS notes: getting_started/macos.md
+  - OpenOCD Studio:
+      - From probe to debug: studio/getting_started.md
+      - Pages and files: studio/pages.md
+      - Troubleshooting: studio/troubleshooting.md
   - Deployment:
       - Overview: deployment/index.md
       - Linux: deployment/linux.md
