@@ -33,6 +33,8 @@ Most buttons on the other pages are grey until the Tcl dot is lit.
 
 ## The pages
 
+![The Overview page before a probe is connected](images/overview.png)
+
 ++alt+1++ to ++alt+9++ open the first nine pages.
 
 | Page | What it is for |
@@ -56,6 +58,14 @@ Most buttons on the other pages are grey until the Tcl dot is lit.
 !!! note "A button does nothing?"
     Not every chip and probe supports every command. The Studio sends the command and shows OpenOCD's own
     answer in the output panel of the page. The same text is in **Logs**.
+
+![Session Setup: board, interface and target, and the command they make](images/session-setup.png)
+
+![The Flash page](images/flash.png)
+
+![The Debug page](images/debug.png)
+
+![The Peripherals page](images/peripherals.png)
 
 ## Choosing files and folders
 
