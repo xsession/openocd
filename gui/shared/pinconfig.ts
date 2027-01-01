@@ -786,7 +786,14 @@ export function matchBoard(scan: PinScan, catalog: PcCatalogEntry[]): BoardMatch
   if (scan.vendor === 'st') {
     const line = stm32Line(device);
     if (!line) return { candidates: [], message: `'${device}' is not an STM32 part number` };
-    return pick(catalog.filter(e => e.soc.toUpperCase() === line), line, e => e.id.startsWith(line.toLowerCase()));
+    const whole = catalog.filter(e => e.soc.toUpperCase() === line);
+    if (whole.length && (!scan.package || whole.some(e => samePackage(scan.package, e.package)))) {
+      return pick(whole, line, e => e.id.startsWith(line.toLowerCase()));
+    }
+    // boards of single parts, such as STM32F103C8Tx: the project's own part first, then the rest of the line
+    const parts = catalog.filter(e => e.soc.toUpperCase().startsWith(line) && e.soc.toUpperCase() !== line);
+    const own = parts.filter(e => device.toUpperCase().startsWith(e.soc.toUpperCase().replace(/X$/, '')));
+    return own.length ? pick(own, device, () => true) : pick(parts.length ? parts : whole, line, () => true);
   }
   if (scan.vendor === 'microchip') {
     const id = device.toLowerCase();
@@ -796,9 +803,13 @@ export function matchBoard(scan: PinScan, catalog: PcCatalogEntry[]): BoardMatch
     const upper = device.toUpperCase();
     const same = catalog.filter(e => {
       const soc = e.soc.toUpperCase();
-      return soc === upper || (upper.endsWith('X') && soc.startsWith(upper.slice(0, -1)) && soc.length === upper.length);
+      if (soc === upper) return true;
+      // one name for a group of parts on either side: MSPM0G350X, MSPM0L130X
+      return soc.length === upper.length && ((upper.endsWith('X') && soc.startsWith(upper.slice(0, -1)))
+        || (soc.endsWith('X') && upper.startsWith(soc.slice(0, -1))));
     });
-    return pick(same, device, e => !e.id.startsWith('lp_'));
+    // the boards written for one chip before those of a whole group (MSPM0G350X)
+    return pick(same, device, e => !e.id.startsWith('lp_') && !e.soc.toUpperCase().endsWith('X'));
   }
   return pick([], device, () => true);
 }

@@ -466,6 +466,18 @@ test('board matching: device + package, other packages, devices pin_configurator
   assert.ok(!samePackage('LQFP64', 'LQFP100'));
 });
 
+test('boards of single parts: the exact part, then its line, and a package the whole-line boards lack', () => {
+  const entry = (id: string, soc: string, pkg: string): PcCatalogEntry => ({ ...({} as PcCatalogEntry), id, soc, package: pkg });
+  const catalog = [entry('stm32l476_lqfp64', 'STM32L476', 'LQFP64'), entry('stm32l476jgyx', 'STM32L476JGYx', 'WLCSP72'),
+    entry('stm32f103cbtx', 'STM32F103CBTx', 'LQFP48'), entry('stm32f103c8tx', 'STM32F103C8Tx', 'LQFP48'), entry('mspm0l130x_vqfn32rhb', 'MSPM0L130X', 'VQFN-32(RHB)')];
+  const find = (vendor: string, device: string, pkg?: string) => matchBoard({ ...scanIoc(IOC_L476), vendor, device, package: pkg } as Parameters<typeof matchBoard>[0], catalog).boardId;
+  assert.equal(find('st', 'STM32F103C8Tx', 'LQFP48'), 'stm32f103c8tx');
+  assert.equal(find('st', 'STM32F103C8T6'), 'stm32f103c8tx');
+  assert.equal(find('st', 'STM32L476RGTx', 'LQFP64'), 'stm32l476_lqfp64');
+  assert.equal(find('st', 'STM32L476JGYx', 'WLCSP72'), 'stm32l476jgyx');
+  assert.equal(find('ti', 'MSPM0L1306', 'VQFN-32'), 'mspm0l130x_vqfn32rhb');
+});
+
 /* ---------------- against pin_configurator's own data ---------------- */
 
 test('STM32 .ioc -> pin_configurator project: pins, labels, modes, peripherals; pin_configurator loads it', { skip: skipNoHome }, async () => {
@@ -589,11 +601,11 @@ test('CCS SysConfig project (MSPM0G3507 LQFP-64) -> pin_configurator project; C2
     const c2000 = path.join(dir, 'c2000_app');
     mkdirSync(c2000);
     writeFileSync(path.join(c2000, 'gpio.c'), C2000_GPIO_C);
-    const none = await makePinConfigProject({ kind: 'ccs', projectDir: c2000, device: 'TMS320F28069', write: true, fetchDatasheet: false });
+    const none = await makePinConfigProject({ kind: 'ccs', projectDir: c2000, device: 'TMS320F2812', write: true, fetchDatasheet: false });
     assert.equal(none.match.boardId, undefined);
     assert.equal(none.written, false);
     assert.ok(none.scan.pinCount >= 4);
-    assert.match(none.match.message, /no board package for TMS320F28069/);
+    assert.match(none.match.message, /no board package for TMS320F2812/);
     assert.match(none.match.needed ?? '', /boards\//);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
